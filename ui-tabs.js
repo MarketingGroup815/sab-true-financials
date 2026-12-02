@@ -1004,7 +1004,7 @@
   }
 
   /* ========================================================================
-     10. SINGLE-MONTH PDF PRINT HANDLER
+     10. SINGLE-MONTH PDF PRINT & INTERACTIVE STANDALONE HTML EXPORT
      ======================================================================== */
   function triggerSinglePdfPrint() {
     document.body.classList.remove("print-mode-mom");
@@ -1016,6 +1016,330 @@
     setTimeout(function () {
       window.print();
     }, 80);
+  }
+
+  function exportInteractivePnLHtml() {
+    if (!state.transactions || state.transactions.length === 0) {
+      alert("Please load a bank statement before exporting the interactive HTML Income Statement.");
+      return;
+    }
+
+    var pnl = getComputedPnL();
+    var isStoreOnly = state.exportScope === "STORE_ONLY";
+    var hideZero = Boolean(state.hideZeroPnl);
+    var monthLabel = Core.formatMonthLabel(state.reportingMonth);
+    var genDate = Core.formatGeneratedDate();
+    var basisLabel = state.taxBasis === "EXCLUSIVE" ? "Excl. 15% VAT" : "Incl. 15% VAT (Bank Basis)";
+    var cutoffLabel = state.t1Cutoff !== false ? "T-1 Card Cutoff Active" : "Bank Posting Date";
+    var scopeLabel = isStoreOnly ? "Store Operating View" : "Owner True View (Incl. 9000 & TDK)";
+    var rev = pnl.totalRevenue;
+
+    function pctStr(val) {
+      if (!rev || Math.abs(rev) < 0.01) return "—";
+      return ((val / rev) * 100).toFixed(1) + "%";
+    }
+
+    function buildExportSection(secId, subtotalLabel, rowThemeClass, subThemeClass) {
+      var sec = Core.SECTIONS.find(function (s) { return s.id === secId; });
+      var rangeBadge = sec.codeRange === sec.title ? "" : (" (" + sec.codeRange + ")");
+      var out = '<tr class="cat-header ' + (rowThemeClass || "") + '">' +
+        '<td class="col-gl">' + escapeHtml(sec.codeRange) + '</td>' +
+        '<td>' + escapeHtml(sec.title + rangeBadge) + '</td>' +
+        '<td class="num"></td>' +
+        '<td class="num col-pct"></td>' +
+        '</tr>';
+
+      var secTotal = 0;
+      Core.CHART_OF_ACCOUNTS.forEach(function (acc) {
+        if (acc.section !== secId) return;
+        var val = pnl.glTotals[acc.code] || 0;
+        secTotal += val;
+        var txList = pnl.glLines[acc.code] || [];
+        if (hideZero && Math.abs(val) < 0.005 && txList.length === 0) return;
+
+        var hasTx = txList.length > 0;
+        var rowCls = "acc-row " + (rowThemeClass || "") + (hasTx ? " has-tx" : "");
+        var arrowHtml = hasTx
+          ? '<span class="arrow-icon">&#9654;</span>'
+          : '<span class="bullet-icon">&bull;</span>';
+        var countHtml = hasTx
+          ? (' <span class="tx-count">(' + txList.length + ')</span>')
+          : "";
+
+        out += '<tr class="' + rowCls + '" data-gl="' + escapeHtml(acc.code) + '"' + (hasTx ? ' tabindex="0" role="button" aria-expanded="false"' : '') + '>' +
+          '<td class="col-gl"><strong>' + escapeHtml(acc.code) + '</strong></td>' +
+          '<td>' + arrowHtml + '<span class="acc-name">' + escapeHtml(acc.name) + '</span>' + countHtml + '</td>' +
+          '<td class="num">' + Core.formatZAR(val) + '</td>' +
+          '<td class="num col-pct">' + pctStr(val) + '</td>' +
+          '</tr>';
+
+        if (hasTx) {
+          out += '<tr class="drill-row ' + (rowThemeClass || "") + '" data-parent-gl="' + escapeHtml(acc.code) + '">' +
+            '<td colspan="4">' +
+              '<div class="drill-box">' +
+                '<table class="drill-tbl">' +
+                  '<thead><tr>' +
+                    '<th style="width:105px;">Date</th>' +
+                    '<th>Bank Description &amp; Reference</th>' +
+                    '<th style="width:110px;">VAT Rule</th>' +
+                    '<th class="num" style="width:145px;">Effective ZAR</th>' +
+                  '</tr></thead><tbody>';
+
+          txList.forEach(function (ln) {
+            var dispVal = (secId === "SEC_1") ? ln.effectiveAmount : -ln.effectiveAmount;
+            var effVat = (ln.vatOverride && ln.vatOverride !== "AUTO") ? ln.vatOverride : acc.vatMode;
+            var vatText = effVat === "STD_15" ? "15% VAT" : "0% / Exempt";
+            var refSub = (ln.originalDescription && ln.originalDescription !== ln.description)
+              ? (' <span class="ref-sub">(Ref: ' + escapeHtml(ln.originalDescription) + ')</span>')
+              : "";
+
+            out += '<tr class="tx-line">' +
+              '<td style="white-space:nowrap;">' + escapeHtml(ln.date) + '</td>' +
+              '<td>' + escapeHtml(ln.description) + refSub + '</td>' +
+              '<td>' + vatText + '</td>' +
+              '<td class="num">' + Core.formatZAR(dispVal) + '</td>' +
+              '</tr>';
+          });
+
+          out += '</tbody></table></div></td></tr>';
+        }
+      });
+
+      out += '<tr class="' + (subThemeClass || "sub-row") + ' ' + (rowThemeClass || "") + '">' +
+        '<td class="col-gl"></td>' +
+        '<td>' + escapeHtml(subtotalLabel) + '</td>' +
+        '<td class="num">' + Core.formatZAR(secTotal) + '</td>' +
+        '<td class="num col-pct">' + pctStr(secTotal) + '</td>' +
+        '</tr>';
+
+      return out;
+    }
+
+    function buildExportKpiRow(label, amount, cls) {
+      return '<tr class="' + cls + '">' +
+        '<td class="col-gl"></td>' +
+        '<td>' + escapeHtml(label) + '</td>' +
+        '<td class="num">' + Core.formatZAR(amount) + '</td>' +
+        '<td class="num col-pct">' + pctStr(amount) + '</td>' +
+        '</tr>';
+    }
+
+    var tbodyHtml = "";
+    tbodyHtml += buildExportSection("SEC_1", "TOTAL REVENUE (NET TURNOVER)", "", "");
+    tbodyHtml += buildExportSection("SEC_2", "TOTAL COST OF SALES", "", "");
+    tbodyHtml += buildExportKpiRow("GROSS PROFIT", pnl.grossProfit, "kpi-row");
+
+    tbodyHtml += buildExportSection("SEC_3", "TOTAL LABOUR & PEOPLE COSTS", "", "");
+    tbodyHtml += buildExportKpiRow("PRIME COST (COGS + LABOUR)", pnl.primeCost, "sub-row");
+
+    tbodyHtml += buildExportSection("SEC_4", "TOTAL CONTROLLABLE OPERATING EXPENSES", "", "");
+    tbodyHtml += buildExportKpiRow("CONTROLLABLE PROFIT", pnl.controllableProfit, "kpi-row");
+
+    tbodyHtml += buildExportSection("SEC_5", "TOTAL OCCUPANCY & FIXED OVERHEADS", "", "");
+    tbodyHtml += buildExportKpiRow("EBITDA", pnl.ebitda, "sub-row");
+
+    tbodyHtml += buildExportSection("SEC_6", "TOTAL NON-OPERATING & FINANCE COSTS", "", "");
+    tbodyHtml += buildExportKpiRow("NET PROFIT BEFORE TAX (Store Operating P&L)", pnl.storeNetProfit, "kpi-row");
+
+    if (!isStoreOnly) {
+      tbodyHtml += buildExportSection("SEC_7", "TOTAL OWNER & PERSONAL EXPENDITURE", "sec-owner", "");
+      tbodyHtml += buildExportSection("SEC_TDK", "TOTAL TDK", "sec-tdk", "sub-tdk");
+      tbodyHtml += buildExportKpiRow("NET SURPLUS (AFTER OWNER & TDK)", pnl.trueNetSurplus, "owner-total-row");
+    }
+
+    var combinedOwnerTdk = pnl.totalOwnerSpend + pnl.totalTdk;
+    var kpiCardsHtml =
+      '<div class="kpi-grid">' +
+        '<div class="kpi-box"><div class="kpi-lbl">Net Turnover</div><div class="kpi-val">' + Core.formatZAR(pnl.totalRevenue) + '</div><div class="kpi-sub">' + escapeHtml(basisLabel) + '</div></div>' +
+        '<div class="kpi-box"><div class="kpi-lbl">Gross Profit</div><div class="kpi-val">' + Core.formatZAR(pnl.grossProfit) + '</div><div class="kpi-sub">GP Margin: ' + pnl.grossMarginPct.toFixed(1) + '%</div></div>' +
+        '<div class="kpi-box"><div class="kpi-lbl">Prime Cost</div><div class="kpi-val">' + Core.formatZAR(pnl.primeCost) + '</div><div class="kpi-sub">' + pnl.primeCostPct.toFixed(1) + '% of Turnover</div></div>' +
+        '<div class="kpi-box ' + (pnl.storeNetProfit >= 0 ? 'kpi-pos' : 'kpi-neg') + '"><div class="kpi-lbl">Store Net Profit (NPBT)</div><div class="kpi-val">' + Core.formatZAR(pnl.storeNetProfit) + '</div><div class="kpi-sub">Net Margin: ' + pnl.storeNetMarginPct.toFixed(1) + '%</div></div>' +
+        (!isStoreOnly
+          ? ('<div class="kpi-box"><div class="kpi-lbl">Owner &amp; TDK Spend</div><div class="kpi-val">' + Core.formatZAR(combinedOwnerTdk) + '</div><div class="kpi-sub">Owner: ' + Core.formatZAR(pnl.totalOwnerSpend) + ' | TDK: ' + Core.formatZAR(pnl.totalTdk) + '</div></div>' +
+             '<div class="kpi-box ' + (pnl.trueNetSurplus >= 0 ? 'kpi-pos' : 'kpi-neg') + '"><div class="kpi-lbl">Net Surplus (After Owner &amp; TDK)</div><div class="kpi-val">' + Core.formatZAR(pnl.trueNetSurplus) + '</div><div class="kpi-sub">Store NPBT less Owner &amp; TDK</div></div>')
+          : '') +
+      '</div>';
+
+    var docTitle = "Sabino Canyon Spur - Income Statement " + monthLabel;
+    var fullHtml =
+      '<!DOCTYPE html>\n' +
+      '<html lang="en">\n' +
+      '<head>\n' +
+      '<meta charset="UTF-8" />\n' +
+      '<meta name="viewport" content="width=device-width, initial-scale=1.0" />\n' +
+      '<title>' + escapeHtml(docTitle) + '</title>\n' +
+      '<style>\n' +
+      '  :root {\n' +
+      '    --navy: #1f3347; --steel: #3a6073; --mist: #eef3f7; --border: #d5dee6;\n' +
+      '    --text: #1c2833; --muted: #5d6d7e; --sage-bg: #eaf5ee; --sage-txt: #1e6b3b;\n' +
+      '    --terra-bg: #fdf0ed; --terra-txt: #9e2a1c; --owner-bg: #f6f2fa; --tdk-bg: #eef7f6;\n' +
+      '  }\n' +
+      '  * { box-sizing: border-box; }\n' +
+      '  body { margin: 0; padding: 20px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: #f4f6f9; color: var(--text); font-size: 13.5px; }\n' +
+      '  .wrap { max-width: 1120px; margin: 0 auto; background: #fff; border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); overflow: hidden; }\n' +
+      '  .top-banner { background: linear-gradient(135deg, #1b2d3e, #2d4c68); color: #fff; padding: 18px 24px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }\n' +
+      '  .top-banner h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: 0.2px; }\n' +
+      '  .top-banner .sub { margin-top: 4px; font-size: 12px; opacity: 0.88; }\n' +
+      '  .meta-pills { display: flex; flex-wrap: wrap; gap: 6px; }\n' +
+      '  .meta-pill { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.25); padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }\n' +
+      '  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; padding: 16px 24px; background: #fafbfd; border-bottom: 1px solid var(--border); }\n' +
+      '  .kpi-box { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }\n' +
+      '  .kpi-box.kpi-pos { background: var(--sage-bg); border-color: #b7dfc5; }\n' +
+      '  .kpi-box.kpi-neg { background: var(--terra-bg); border-color: #f0bdb6; }\n' +
+      '  .kpi-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); font-weight: 700; }\n' +
+      '  .kpi-val { font-size: 17px; font-weight: 800; margin-top: 3px; color: var(--navy); }\n' +
+      '  .kpi-pos .kpi-val { color: var(--sage-txt); }\n' +
+      '  .kpi-neg .kpi-val { color: var(--terra-txt); }\n' +
+      '  .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }\n' +
+      '  .toolbar { padding: 12px 24px; background: #fff; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }\n' +
+      '  .toolbar-left, .toolbar-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }\n' +
+      '  .hint { font-size: 12px; color: var(--steel); font-weight: 600; }\n' +
+      '  .btn { border: 1px solid var(--border); background: #fff; color: var(--text); padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }\n' +
+      '  .btn:hover { background: var(--mist); }\n' +
+      '  .btn-primary { background: var(--navy); color: #fff; border-color: var(--navy); }\n' +
+      '  .btn-primary:hover { background: #29435c; }\n' +
+      '  .search-inp { padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 12.5px; min-width: 230px; }\n' +
+      '  .tbl-wrap { padding: 0 24px 24px 24px; overflow-x: auto; }\n' +
+      '  table.pnl-tbl { width: 100%; border-collapse: collapse; margin-top: 12px; }\n' +
+      '  table.pnl-tbl th { background: var(--navy); color: #fff; text-align: left; padding: 9px 10px; font-size: 12px; letter-spacing: 0.3px; }\n' +
+      '  table.pnl-tbl td { padding: 7px 10px; border-bottom: 1px solid #e6ecf1; }\n' +
+      '  .num { text-align: right !important; font-variant-numeric: tabular-nums; }\n' +
+      '  .col-gl { width: 95px; }\n' +
+      '  .col-pct { width: 110px; }\n' +
+      '  tr.cat-header td { background: var(--mist); font-weight: 700; color: var(--navy); padding-top: 10px; padding-bottom: 10px; border-top: 1.5px solid #c3d0dc; }\n' +
+      '  tr.acc-row.has-tx { cursor: pointer; }\n' +
+      '  tr.acc-row.has-tx:hover td { background: #f3f8fc; }\n' +
+      '  .arrow-icon { display: inline-block; width: 16px; color: var(--steel); font-size: 11px; transition: transform 0.15s ease; }\n' +
+      '  tr.acc-row.open .arrow-icon { transform: rotate(90deg); }\n' +
+      '  .bullet-icon { display: inline-block; width: 16px; color: #9aa8b6; }\n' +
+      '  .tx-count { font-size: 11.5px; color: var(--steel); font-weight: 600; }\n' +
+      '  tr.sub-row td { background: #f8fafc; font-weight: 700; border-top: 1px solid #b8c7d4; border-bottom: 1.5px solid #b8c7d4; }\n' +
+      '  tr.kpi-row td { background: #e3edf5; font-weight: 800; color: var(--navy); border-top: 1.5px solid #9db3c7; border-bottom: 2px solid #9db3c7; font-size: 13.5px; }\n' +
+      '  tr.sec-owner td { background-color: var(--owner-bg); }\n' +
+      '  tr.sec-tdk td { background-color: var(--tdk-bg); }\n' +
+      '  tr.owner-total-row td { background: #e6dcf2; font-weight: 800; color: #361d54; border-top: 2px solid #b9a2d6; border-bottom: 2px solid #b9a2d6; }\n' +
+      '  tr.drill-row { display: none; }\n' +
+      '  tr.drill-row.open { display: table-row; }\n' +
+      '  tr.drill-row > td { padding: 0 10px 12px 34px; background: #fbfcfe; }\n' +
+      '  .drill-box { border: 1px solid #cfdbe5; border-radius: 6px; overflow: hidden; background: #fff; margin-top: 4px; }\n' +
+      '  table.drill-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }\n' +
+      '  table.drill-tbl th { background: #eef3f7; color: var(--navy); padding: 6px 9px; font-size: 11px; border-bottom: 1px solid #cfdbe5; }\n' +
+      '  table.drill-tbl td { padding: 5px 9px; border-bottom: 1px solid #eef2f6; }\n' +
+      '  table.drill-tbl tr:last-child td { border-bottom: none; }\n' +
+      '  .ref-sub { color: var(--muted); font-size: 11px; }\n' +
+      '  .hidden-by-search { display: none !important; }\n' +
+      '  @media print {\n' +
+      '    body { background: #fff; padding: 0; }\n' +
+      '    .wrap { border: none; box-shadow: none; max-width: 100%; }\n' +
+      '    .toolbar, .hint { display: none !important; }\n' +
+      '  }\n' +
+      '</style>\n' +
+      '</head>\n' +
+      '<body>\n' +
+      '<div class="wrap">\n' +
+      '  <div class="top-banner">\n' +
+      '    <div>\n' +
+      '      <h1>' + escapeHtml(docTitle) + '</h1>\n' +
+      '      <div class="sub">' + escapeHtml(genDate) + ' &bull; Interactive Drill-Down Report</div>\n' +
+      '    </div>\n' +
+      '    <div class="meta-pills">\n' +
+      '      <span class="meta-pill">' + escapeHtml(basisLabel) + '</span>\n' +
+      '      <span class="meta-pill">' + escapeHtml(cutoffLabel) + '</span>\n' +
+      '      <span class="meta-pill">' + escapeHtml(scopeLabel) + '</span>\n' +
+      '    </div>\n' +
+      '  </div>\n' +
+      kpiCardsHtml +
+      '  <div class="toolbar">\n' +
+      '    <div class="toolbar-left">\n' +
+      '      <span class="hint">&#9654; Click any GL account row with a count to view underlying bank transactions</span>\n' +
+      '    </div>\n' +
+      '    <div class="toolbar-right">\n' +
+      '      <input type="text" id="searchBox" class="search-inp" placeholder="Search GL, vendor or reference..." />\n' +
+      '      <button type="button" class="btn" id="btnExpandAll">Expand All</button>\n' +
+      '      <button type="button" class="btn" id="btnCollapseAll">Collapse All</button>\n' +
+      '      <button type="button" class="btn btn-primary" onclick="window.print()">Print / Save PDF</button>\n' +
+      '    </div>\n' +
+      '  </div>\n' +
+      '  <div class="tbl-wrap">\n' +
+      '    <table class="pnl-tbl">\n' +
+      '      <thead><tr>\n' +
+      '        <th class="col-gl">GL Code</th>\n' +
+      '        <th>Account / Category</th>\n' +
+      '        <th class="num" style="width:170px;">Amount (ZAR)</th>\n' +
+      '        <th class="num col-pct">% Turnover</th>\n' +
+      '      </tr></thead>\n' +
+      '      <tbody>' + tbodyHtml + '</tbody>\n' +
+      '    </table>\n' +
+      '  </div>\n' +
+      '</div>\n' +
+      '<script>\n' +
+      '(function(){\n' +
+      '  function toggleGl(glCode, forceState) {\n' +
+      '    var accRow = document.querySelector(\'tr.acc-row[data-gl="\' + glCode + \'"]\');\n' +
+      '    var drillRow = document.querySelector(\'tr.drill-row[data-parent-gl="\' + glCode + \'"]\');\n' +
+      '    if (!accRow || !drillRow) return;\n' +
+      '    var nextOpen = (typeof forceState === "boolean") ? forceState : !drillRow.classList.contains("open");\n' +
+      '    accRow.classList.toggle("open", nextOpen);\n' +
+      '    accRow.setAttribute("aria-expanded", nextOpen ? "true" : "false");\n' +
+      '    drillRow.classList.toggle("open", nextOpen);\n' +
+      '  }\n' +
+      '  document.querySelectorAll("tr.acc-row.has-tx").forEach(function(row) {\n' +
+      '    row.addEventListener("click", function() { toggleGl(row.getAttribute("data-gl")); });\n' +
+      '    row.addEventListener("keydown", function(e) {\n' +
+      '      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleGl(row.getAttribute("data-gl")); }\n' +
+      '    });\n' +
+      '  });\n' +
+      '  document.getElementById("btnExpandAll").addEventListener("click", function() {\n' +
+      '    document.querySelectorAll("tr.acc-row.has-tx").forEach(function(r) { toggleGl(r.getAttribute("data-gl"), true); });\n' +
+      '  });\n' +
+      '  document.getElementById("btnCollapseAll").addEventListener("click", function() {\n' +
+      '    document.querySelectorAll("tr.acc-row.has-tx").forEach(function(r) { toggleGl(r.getAttribute("data-gl"), false); });\n' +
+      '  });\n' +
+      '  document.getElementById("searchBox").addEventListener("input", function(e) {\n' +
+      '    var q = (e.target.value || "").toLowerCase().trim();\n' +
+      '    document.querySelectorAll("tr.acc-row").forEach(function(accRow) {\n' +
+      '      var gl = accRow.getAttribute("data-gl");\n' +
+      '      var drillRow = document.querySelector(\'tr.drill-row[data-parent-gl="\' + gl + \'"]\');\n' +
+      '      if (!q) {\n' +
+      '        accRow.classList.remove("hidden-by-search");\n' +
+      '        if (drillRow) {\n' +
+      '          drillRow.classList.remove("hidden-by-search");\n' +
+      '          drillRow.querySelectorAll("tr.tx-line").forEach(function(tr) { tr.classList.remove("hidden-by-search"); });\n' +
+      '        }\n' +
+      '        return;\n' +
+      '      }\n' +
+      '      var accMatch = accRow.textContent.toLowerCase().indexOf(q) !== -1;\n' +
+      '      var txMatched = false;\n' +
+      '      if (drillRow) {\n' +
+      '        drillRow.querySelectorAll("tr.tx-line").forEach(function(tr) {\n' +
+      '          var hit = accMatch || tr.textContent.toLowerCase().indexOf(q) !== -1;\n' +
+      '          tr.classList.toggle("hidden-by-search", !hit);\n' +
+      '          if (tr.textContent.toLowerCase().indexOf(q) !== -1) txMatched = true;\n' +
+      '        });\n' +
+      '      }\n' +
+      '      var showRow = accMatch || txMatched;\n' +
+      '      accRow.classList.toggle("hidden-by-search", !showRow);\n' +
+      '      if (drillRow) {\n' +
+      '        drillRow.classList.toggle("hidden-by-search", !showRow);\n' +
+      '        if (txMatched) toggleGl(gl, true);\n' +
+      '      }\n' +
+      '    });\n' +
+      '  });\n' +
+      '})();\n' +
+      '<' + '/script>\n' +
+      '</body>\n' +
+      '</html>';
+
+    var blob = new Blob([fullHtml], { type: "text/html;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    var safeYm = (state.reportingMonth || "2026").replace(/[^0-9\-]/g, "");
+    a.href = url;
+    a.download = "Sabino_Canyon_Spur_Income_Statement_" + safeYm + "_Interactive.html";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   }
 
   /* ========================================================================
@@ -1191,6 +1515,19 @@
 
     document.getElementById("btnExportSinglePdf").addEventListener("click", triggerSinglePdfPrint);
     document.getElementById("btnPnlPdf").addEventListener("click", triggerSinglePdfPrint);
+
+    /* Inject Interactive HTML Export Button on Income Statement Tab Only */
+    var pnlPdfBtn = document.getElementById("btnPnlPdf");
+    if (pnlPdfBtn && pnlPdfBtn.parentNode && !document.getElementById("btnPnlHtml")) {
+      var htmlBtn = document.createElement("button");
+      htmlBtn.type = "button";
+      htmlBtn.id = "btnPnlHtml";
+      htmlBtn.className = "btn btn-sm";
+      htmlBtn.textContent = "Export Interactive HTML";
+      htmlBtn.title = "Download standalone interactive HTML Income Statement with clickable drill-down arrows";
+      pnlPdfBtn.parentNode.insertBefore(htmlBtn, pnlPdfBtn.nextSibling);
+      htmlBtn.addEventListener("click", exportInteractivePnLHtml);
+    }
 
     function triggerExcelSingle() {
       if (window.SabinoExcel && typeof window.SabinoExcel.exportSingleMonthWorkbook === "function") {
