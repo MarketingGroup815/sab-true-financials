@@ -56,7 +56,10 @@
   function buildGlSelectOptions(selectedCode) {
     var html = "";
     Core.SECTIONS.forEach(function (sec) {
-      html += '<optgroup label="' + escapeHtml(sec.title + " (" + sec.codeRange + ")") + '">';
+      var groupLabel = sec.codeRange === sec.title
+        ? sec.title
+        : (sec.title + " (" + sec.codeRange + ")");
+      html += '<optgroup label="' + escapeHtml(groupLabel) + '">';
       Core.CHART_OF_ACCOUNTS.forEach(function (acc) {
         if (acc.section === sec.id) {
           var sel = acc.code === selectedCode ? " selected" : "";
@@ -133,7 +136,6 @@
      3. TAB 0: DASHBOARD & EXECUTIVE KPI CARDS
      ======================================================================== */
   function renderDashboard(pnl) {
-    /* Sync Header & Controls */
     var periodText = state.transactions.length > 0
       ? ("Period: " + Core.formatMonthLabel(state.reportingMonth))
       : "Period: Not Loaded";
@@ -150,7 +152,7 @@
     revBadge.textContent = String(pnl.needsReviewCount);
     revBadge.classList.toggle("zero", pnl.needsReviewCount === 0);
 
-    /* Balance Continuity Audit Badge (Recommendation 2) */
+    /* Balance Continuity Audit Badge */
     var auditBadge = document.getElementById("balanceAuditBadge");
     var ba = state.balanceAudit || {};
     if (state.transactions.length === 0) {
@@ -214,17 +216,16 @@
     document.getElementById("kpiStoreNetMargin").textContent =
       "Store Net Margin: " + pnl.storeNetMarginPct.toFixed(1) + "%";
 
-    document.getElementById("kpiOwnerSpend").textContent = Core.formatZAR(pnl.totalOwnerSpend);
+    var combinedOwnerTdk = pnl.totalOwnerSpend + pnl.totalTdk;
+    document.getElementById("kpiOwnerSpend").textContent = Core.formatZAR(combinedOwnerTdk);
     document.getElementById("kpiOwnerSpendSub").textContent =
-      pnl.totalRevenue !== 0
-        ? ((pnl.totalOwnerSpend / pnl.totalRevenue) * 100).toFixed(1) + "% of Turnover (9010–9090)"
-        : "Personal & Drawings (9010–9090)";
+      "Owner: " + Core.formatZAR(pnl.totalOwnerSpend) + " | TDK: " + Core.formatZAR(pnl.totalTdk);
 
     var trueCard = document.getElementById("kpiTrueSurplusCard");
     trueCard.className = "kpi-card " + (pnl.trueNetSurplus >= 0 ? "kpi-mist" : "kpi-terracotta");
     document.getElementById("kpiTrueSurplus").textContent = Core.formatZAR(pnl.trueNetSurplus);
     document.getElementById("kpiTrueSurplusSub").textContent =
-      "Store NPBT (" + Core.formatZAR(pnl.storeNetProfit) + ") less Owner Spend";
+      "Store NPBT (" + Core.formatZAR(pnl.storeNetProfit) + ") less Owner & TDK";
   }
 
   /* ========================================================================
@@ -242,11 +243,15 @@
       return ((val / rev) * 100).toFixed(1) + "%";
     }
 
-    function renderSectionBlock(secId, subtotalLabel, secClass) {
+    function renderSectionBlock(secId, subtotalLabel, secClass, customSubRowClass) {
       var sec = Core.SECTIONS.find(function (s) { return s.id === secId; });
+      var rangeBadge = sec.codeRange === sec.title
+        ? ""
+        : (' <span class="gl-range-tag" style="font-weight:500; opacity:0.8;">(' + escapeHtml(sec.codeRange) + ')</span>');
+
       var rowsHtml = '<tr class="pnl-cat-header ' + (secClass || "") + '">' +
         '<td class="col-gl">' + escapeHtml(sec.codeRange) + '</td>' +
-        '<td>' + escapeHtml(sec.title) + ' <span class="gl-range-tag" style="font-weight:500; opacity:0.8;">(' + escapeHtml(sec.codeRange) + ')</span></td>' +
+        '<td>' + escapeHtml(sec.title) + rangeBadge + '</td>' +
         '<td class="num"></td>' +
         '<td class="num col-pct"></td>' +
         '</tr>';
@@ -293,7 +298,8 @@
         }
       });
 
-      rowsHtml += '<tr class="pnl-subtotal ' + (secClass || "") + '">' +
+      var subCls = customSubRowClass || "pnl-subtotal";
+      rowsHtml += '<tr class="' + subCls + ' ' + (secClass || "") + '">' +
         '<td class="col-gl"></td>' +
         '<td>' + escapeHtml(subtotalLabel) + '</td>' +
         '<td class="num">' + Core.formatZAR(secTotal) + '</td>' +
@@ -319,28 +325,33 @@
       '<th class="num col-pct" style="width:110px;">% Turnover</th>' +
       '</tr></thead><tbody>';
 
-    html += renderSectionBlock("SEC_1", "TOTAL REVENUE (NET TURNOVER)", "");
-    html += renderSectionBlock("SEC_2", "TOTAL COST OF SALES", "");
+    html += renderSectionBlock("SEC_1", "TOTAL REVENUE (NET TURNOVER)", "", "");
+    html += renderSectionBlock("SEC_2", "TOTAL COST OF SALES", "", "");
     html += renderKpiRow("GROSS PROFIT", pnl.grossProfit, "pnl-kpi-row", "");
 
-    html += renderSectionBlock("SEC_3", "TOTAL LABOUR & PEOPLE COSTS", "");
+    html += renderSectionBlock("SEC_3", "TOTAL LABOUR & PEOPLE COSTS", "", "");
     html += renderKpiRow("PRIME COST (COGS + LABOUR)", pnl.primeCost, "pnl-subtotal", "");
 
-    html += renderSectionBlock("SEC_4", "TOTAL CONTROLLABLE OPERATING EXPENSES", "");
+    html += renderSectionBlock("SEC_4", "TOTAL CONTROLLABLE OPERATING EXPENSES", "", "");
     html += renderKpiRow("CONTROLLABLE PROFIT", pnl.controllableProfit, "pnl-kpi-row", "");
 
-    html += renderSectionBlock("SEC_5", "TOTAL OCCUPANCY & FIXED OVERHEADS", "");
+    html += renderSectionBlock("SEC_5", "TOTAL OCCUPANCY & FIXED OVERHEADS", "", "");
     html += renderKpiRow("EBITDA", pnl.ebitda, "pnl-subtotal", "");
 
-    html += renderSectionBlock("SEC_6", "TOTAL NON-OPERATING & FINANCE COSTS", "");
+    html += renderSectionBlock("SEC_6", "TOTAL NON-OPERATING & FINANCE COSTS", "", "");
     html += renderKpiRow("NET PROFIT BEFORE TAX (Store Operating P&L)", pnl.storeNetProfit, "pnl-kpi-row", "");
 
     /* Section 7: Owner & Personal Expenditure (9010-9090) */
-    html += renderSectionBlock("SEC_7", "TOTAL OWNER & PERSONAL EXPENDITURE", "section-7-owner");
-    html += renderKpiRow("TRUE NET SURPLUS (AFTER OWNER SPEND)", pnl.trueNetSurplus, "pnl-owner-total", "section-7-owner");
+    html += renderSectionBlock("SEC_7", "TOTAL OWNER & PERSONAL EXPENDITURE", "section-7-owner", "");
+
+    /* Section TDK: Dedicated Knysna / TDK Category */
+    html += renderSectionBlock("SEC_TDK", "TOTAL TDK", "section-tdk", "pnl-tdk-total");
+
+    /* Combined True Net Surplus after Owner & TDK */
+    html += renderKpiRow("NET SURPLUS (AFTER OWNER & TDK)", pnl.trueNetSurplus, "pnl-owner-total", "section-7-owner section-tdk");
 
     /* Section 8: Balance Sheet & Technical Exclusions (In-App Only) */
-    html += renderSectionBlock("SEC_8", "TOTAL NON-P&L / BALANCE SHEET CASH ITEMS", "section-8-recon");
+    html += renderSectionBlock("SEC_8", "TOTAL NON-P&L / BALANCE SHEET CASH ITEMS", "section-8-recon", "");
     html += '<tr class="pnl-recon-row section-8-recon">' +
       '<td class="col-gl"></td>' +
       '<td>RECONCILED BANK NET CASH MOVEMENT (In-App Checksum)</td>' +
@@ -394,6 +405,12 @@
           ? tx.splits.some(function (s) { return (Core.GL_MAP[s.glCode] || {}).section === "SEC_7"; })
           : (acc.section === "SEC_7");
         if (!hasOwner) return false;
+      }
+      if (statusFilter === "TDK_ONLY") {
+        var hasTdk = isSplit
+          ? tx.splits.some(function (s) { return s.glCode === "TDK"; })
+          : (tx.glCode === "TDK");
+        if (!hasTdk) return false;
       }
       if (statusFilter === "SPLIT" && !isSplit) return false;
       if (statusFilter === "EXCLUDED") {
@@ -465,6 +482,8 @@
         badgeHtml = '<span class="pill-tag pill-split">Split (' + tx.splits.length + ')</span>';
       } else if (tx.status === "NEEDS_REVIEW") {
         badgeHtml = '<span class="pill-tag pill-review">Needs Review</span>';
+      } else if (acc.section === "SEC_TDK") {
+        badgeHtml = '<span class="pill-tag pill-tdk">TDK</span>';
       } else if (acc.section === "SEC_7") {
         badgeHtml = '<span class="pill-tag pill-owner">Owner 9000</span>';
       } else {
@@ -529,12 +548,10 @@
     tx.status = "MAPPED";
     tx.ruleSource = "Manual / Rule";
 
-    /* Save reusable normalized vendor fingerprint rule (excluding generic bank fees) */
     var fp = Core.normalizeFingerprint(tx.description, tx.originalDescription);
     var isGenericFee = /^(standing order fee|external payment fee|monthly account fee|cash deposit fee)$/i.test(fp);
     if (fp && fp.length >= 3 && !isGenericFee && !tx.isManual) {
       Core.Store.addCustomRule(fp, newGlCode);
-      /* Apply immediately to any other unmapped matching rows in this statement */
       state.transactions.forEach(function (other) {
         if (other.id !== tx.id && other.status === "NEEDS_REVIEW" && (!other.splits || other.splits.length === 0)) {
           var otherCombined = (other.description + " | " + (other.originalDescription || "")).toLowerCase();
@@ -586,10 +603,11 @@
       });
     }
 
-    rows.push({ type: "owner", label: "TRUE NET SURPLUS (AFTER OWNER PERSONAL SPEND)", amt: pnl.trueNetSurplus });
+    rows.push({ type: "owner", label: "NET SURPLUS (AFTER OWNER & TDK)", amt: pnl.trueNetSurplus });
 
-    rows.push({ type: "cat", label: "C. Owner & Personal Expenditure Bridge (Section 7: 9010–9090)" });
+    rows.push({ type: "cat", label: "C. Owner & TDK Expenditure Bridge (9010–9090 & TDK)" });
     rows.push({ type: "row", label: "Add Back: Total Owner Drawings & Personal Spend (9010–9090)", amt: pnl.totalOwnerSpend });
+    rows.push({ type: "row", label: "Add Back: Total TDK Entries (Knysna / TDK)", amt: pnl.totalTdk });
     rows.push({ type: "kpi", label: "NET PROFIT BEFORE TAX (2026 Spur Store Operating P&L)", amt: pnl.storeNetProfit });
     rows.push({ type: "recon", label: "Reconciliation Checksum Variance (Must Equal R 0.00)", amt: checkVariance });
 
@@ -697,7 +715,6 @@
     document.getElementById("saveAsTemplateCheck").checked = false;
     document.getElementById("splitTemplateNameInput").value = "";
 
-    /* Populate Recurring Split Templates dropdown */
     var templates = Core.Store.loadTemplates();
     var tplSel = document.getElementById("splitTemplateSelect");
     tplSel.innerHTML = '<option value="">-- Apply Recurring Split Template (' + templates.length + ') --</option>' +
