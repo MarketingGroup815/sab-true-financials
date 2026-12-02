@@ -190,7 +190,6 @@
       };
     }
 
-    /* Detect Ascending (oldest-first) vs Descending (newest-first) order */
     var ascHits = 0;
     var descHits = 0;
     for (var i = 1; i < validBalRows.length; i++) {
@@ -259,12 +258,10 @@
     document.getElementById("exportScopeSelect").value = state.exportScope || "OWNER_TRUE_VIEW";
     document.body.classList.toggle("export-store-only", state.exportScope === "STORE_ONLY");
 
-    /* Review Badge on Tab 2 */
     var revBadge = document.getElementById("needsReviewBadge");
     revBadge.textContent = String(pnl.needsReviewCount);
     revBadge.classList.toggle("zero", pnl.needsReviewCount === 0);
 
-    /* Automated Opening-to-Closing Balance Continuity Audit */
     var auditBadge = document.getElementById("balanceAuditBadge");
     var balCheck = analyzeStatementBalance();
 
@@ -291,7 +288,6 @@
       auditBadge.textContent = "Loaded (" + state.transactions.length + " rows)";
     }
 
-    /* Status Strip */
     var statusText = document.getElementById("fileStatusText");
     var rowSummary = document.getElementById("fileRowSummary");
     if (state.transactions.length === 0) {
@@ -325,7 +321,6 @@
       rowSummary.textContent = state.transactions.length + " bank entries | " + pnl.needsReviewCount + " need review";
     }
 
-    /* Populate Snapshot Select */
     var snapSelect = document.getElementById("snapshotSelect");
     var currentVal = snapSelect.value;
     var snapshots = Core.Store.loadSnapshots();
@@ -338,7 +333,6 @@
     });
     snapSelect.innerHTML = snapHtml;
 
-    /* 6 Executive KPI Cards */
     document.getElementById("kpiTurnover").textContent = Core.formatZAR(pnl.totalRevenue);
     document.getElementById("kpiTurnoverSub").textContent =
       (state.taxBasis === "EXCLUSIVE" ? "Excl. 15% VAT" : "Bank Incl. Basis") + " | Revenue (4010–4090)";
@@ -482,16 +476,10 @@
     html += renderSectionBlock("SEC_6", "TOTAL NON-OPERATING & FINANCE COSTS", "", "");
     html += renderKpiRow("NET PROFIT BEFORE TAX (Store Operating P&L)", pnl.storeNetProfit, "pnl-kpi-row", "");
 
-    /* Section 7: Owner & Personal Expenditure (9010-9090) */
     html += renderSectionBlock("SEC_7", "TOTAL OWNER & PERSONAL EXPENDITURE", "section-7-owner", "");
-
-    /* Section TDK: Dedicated Knysna / TDK Category */
     html += renderSectionBlock("SEC_TDK", "TOTAL TDK", "section-tdk", "pnl-tdk-total");
-
-    /* Combined True Net Surplus after Owner & TDK */
     html += renderKpiRow("NET SURPLUS (AFTER OWNER & TDK)", pnl.trueNetSurplus, "pnl-owner-total", "section-7-owner section-tdk");
 
-    /* Section 8: Balance Sheet & Technical Exclusions (In-App Only) */
     html += renderSectionBlock("SEC_8", "TOTAL NON-P&L / BALANCE SHEET CASH ITEMS", "section-8-recon", "");
     html += '<tr class="pnl-recon-row section-8-recon">' +
       '<td class="col-gl"></td>' +
@@ -1263,17 +1251,16 @@
       tbodyHtml += buildExportSection("SEC_7", "TOTAL OWNER & PERSONAL EXPENDITURE", "sec-owner", "");
       tbodyHtml += buildExportSection("SEC_TDK", "TOTAL TDK", "sec-tdk", "sub-tdk");
       tbodyHtml += buildExportKpiRow("NET SURPLUS (AFTER OWNER & TDK)", pnl.trueNetSurplus, "owner-total-row");
-
-      tbodyHtml += buildExportSection("SEC_8", "TOTAL NON-P&L / BALANCE SHEET CASH ITEMS", "sec-recon", "");
-      tbodyHtml += '<tr class="recon-total-row sec-recon">' +
-        '<td class="col-gl"></td>' +
-        '<td>RECONCILED BANK NET CASH MOVEMENT (In-App Checksum)</td>' +
-        '<td class="num">' + Core.formatZAR(pnl.trueNetSurplus + pnl.sec8NetCash) + '</td>' +
-        '<td class="num col-pct">—</td>' +
-        '</tr>';
-    } else {
-      tbodyHtml += buildExportSection("SEC_8", "TOTAL NON-P&L / BALANCE SHEET CASH ITEMS", "sec-recon", "");
     }
+
+    /* Always include Section 8 & Bank Checksum to match Income Statement tab 100% */
+    tbodyHtml += buildExportSection("SEC_8", "TOTAL NON-P&L / BALANCE SHEET CASH ITEMS", "sec-recon", "");
+    tbodyHtml += '<tr class="recon-total-row sec-recon">' +
+      '<td class="col-gl"></td>' +
+      '<td>RECONCILED BANK NET CASH MOVEMENT (In-App Checksum)</td>' +
+      '<td class="num">' + Core.formatZAR(pnl.trueNetSurplus + pnl.sec8NetCash) + '</td>' +
+      '<td class="num col-pct">—</td>' +
+      '</tr>';
 
     var combinedOwnerTdk = pnl.totalOwnerSpend + pnl.totalTdk;
     var kpiCardsHtml =
@@ -1371,7 +1358,7 @@
       '  <div class="top-banner">\n' +
       '    <div>\n' +
       '      <h1>' + escapeHtml(docTitle) + '</h1>\n' +
-      '      <div class="sub">' + escapeHtml(genDate) + ' &bull; Interactive Drill-Down Report</div>\n' +
+      '      <div class="sub">' + escapeHtml(genDate) + ' &bull; Complete Income Statement &amp; Non-P&amp;L Checksum</div>\n' +
       '    </div>\n' +
       '    <div class="meta-pills">\n' +
       '      <span class="meta-pill">' + escapeHtml(basisLabel) + '</span>\n' +
@@ -1466,7 +1453,7 @@
     var a = document.createElement("a");
     var safeYm = (state.reportingMonth || "2026").replace(/[^0-9\-]/g, "");
     a.href = url;
-    a.download = "Sabino_Canyon_Spur_Income_Statement_" + safeYm + "_Interactive.html";
+    a.download = "Sabino_Canyon_Spur_Income_Statement_" + safeYm + "_Interactive_Full.html";
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1526,13 +1513,11 @@
   }
 
   function initEvents() {
-    /* Navigation Tabs */
     document.getElementById("mainNav").addEventListener("click", function (e) {
       var btn = e.target.closest(".nav-tab");
       if (btn) switchTab(btn.getAttribute("data-tab"));
     });
 
-    /* Top Header Buttons */
     document.getElementById("btnLoadSample").addEventListener("click", loadSampleCsv);
     document.getElementById("btnExportJson").addEventListener("click", Core.Store.exportFullBackupJson);
     document.getElementById("btnImportJson").addEventListener("click", function () {
@@ -1566,7 +1551,6 @@
       }
     });
 
-    /* Dropzone & File Picker */
     var dropZone = document.getElementById("csvDropZone");
     var fileInput = document.getElementById("bankFileInput");
     dropZone.addEventListener("click", function () { fileInput.click(); });
@@ -1589,7 +1573,6 @@
       }
     });
 
-    /* Quick Manual Variance Button inside Status Strip */
     document.getElementById("fileStatusText").addEventListener("click", function (e) {
       var btn = e.target.closest("#btnQuickAddVariance");
       if (btn) {
@@ -1599,7 +1582,6 @@
       }
     });
 
-    /* Dashboard Controls */
     document.getElementById("reportingMonthInput").addEventListener("change", function (e) {
       state.reportingMonth = e.target.value;
       persistAndRefresh();
@@ -1620,7 +1602,6 @@
       persistAndRefresh();
     });
 
-    /* Snapshot Save / Load / Delete */
     document.getElementById("btnSaveSnapshot").addEventListener("click", function () {
       if (!state.reportingMonth) {
         alert("Please select a Reporting Month (YYYY-MM) first.");
@@ -1656,7 +1637,6 @@
       }
     });
 
-    /* Quick Action Shortcuts */
     document.getElementById("btnQuickJumpReview").addEventListener("click", function () {
       document.getElementById("auditFilterSelect").value = "NEEDS_REVIEW";
       switchTab("tab-audit");
@@ -1666,7 +1646,6 @@
     document.getElementById("btnExportSinglePdf").addEventListener("click", triggerSinglePdfPrint);
     document.getElementById("btnPnlPdf").addEventListener("click", triggerSinglePdfPrint);
 
-    /* Inject Interactive HTML Export Button on Income Statement Tab Only */
     var pnlPdfBtn = document.getElementById("btnPnlPdf");
     if (pnlPdfBtn && pnlPdfBtn.parentNode && !document.getElementById("btnPnlHtml")) {
       var htmlBtn = document.createElement("button");
@@ -1690,7 +1669,6 @@
     document.getElementById("btnPnlExcel").addEventListener("click", triggerExcelSingle);
     document.getElementById("btnBridgeExcel").addEventListener("click", triggerExcelSingle);
 
-    /* Tab 1: P&L Controls & Drill-Down Delegation */
     document.getElementById("toggleHideZeroPnl").addEventListener("change", function (e) {
       state.hideZeroPnl = e.target.checked;
       persistAndRefresh();
@@ -1724,7 +1702,6 @@
       }
     });
 
-    /* Tab 2: QuickBooks-Style Selective Prompt Banner Delegation */
     var qbContainer = ensureQbPromptContainer();
     if (qbContainer) {
       qbContainer.addEventListener("input", function (e) {
@@ -1775,7 +1752,6 @@
       });
     }
 
-    /* Tab 2: Audit Search, Filters & Inline Edits */
     document.getElementById("auditSearchInput").addEventListener("input", function () {
       renderAuditTable(getComputedPnL());
     });
@@ -1855,7 +1831,6 @@
       }
     });
 
-    /* Split Modal Controls */
     document.getElementById("btnAddSplitRow").addEventListener("click", function () {
       addSplitRowDom("7480", 0, "AUTO", "");
     });
@@ -1954,7 +1929,6 @@
       }
     });
 
-    /* Add Manual Line Modal */
     document.getElementById("btnOpenAddLineModal").addEventListener("click", function () {
       openPrefilledManualLineModal((state.reportingMonth || "2026-09") + "-15", "", "");
     });
@@ -1994,7 +1968,6 @@
       persistAndRefresh();
     });
 
-    /* Rules & Templates Manager Modals */
     document.getElementById("btnManageRulesModal").addEventListener("click", function () {
       openRulesManagerModal("RULES");
     });
@@ -2037,12 +2010,10 @@
       }
     });
 
-    /* Tab 5: GL Reference Search */
     document.getElementById("glRefSearchInput").addEventListener("input", function () {
       renderGlReferenceTable(getComputedPnL());
     });
 
-    /* Universal Modal Close Buttons */
     document.addEventListener("click", function (e) {
       var closeTarget = e.target.getAttribute("data-close-modal");
       if (closeTarget) {
@@ -2052,7 +2023,6 @@
     });
   }
 
-  /* Expose shared interface for mom-view.js and excel-app.js */
   window.SabinoApp = {
     getState: function () { return state; },
     getComputedPnL: getComputedPnL,
@@ -2062,7 +2032,6 @@
     triggerSinglePdfPrint: triggerSinglePdfPrint
   };
 
-  /* Bootstrap on DOMContentLoaded */
   document.addEventListener("DOMContentLoaded", function () {
     populateAuditGlFilter();
     initEvents();
