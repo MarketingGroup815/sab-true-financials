@@ -24,6 +24,8 @@
       --sage-text: #234E36;
       --sand-owner: #EFECE6;
       --sand-text: #33383F;
+      --tdk-ice: #E1ECF2;
+      --tdk-text: #29485C;
       --terracotta-alert: #F5DFDC;
       --terracotta-text: #9B3B34;
       --canvas-bg: #F4F6F8;
@@ -595,6 +597,15 @@
       border-bottom: 1.5px solid #C9C1B4;
     }
 
+    tr.pnl-tdk-total td {
+      background-color: var(--tdk-ice);
+      color: var(--tdk-text);
+      font-weight: 800;
+      font-size: 13.5px;
+      border-top: 1.5px solid #B6CCD9;
+      border-bottom: 1.5px solid #B6CCD9;
+    }
+
     tr.pnl-recon-row td {
       background-color: #ECEFF3;
       color: #334155;
@@ -656,6 +667,11 @@
     .pill-owner {
       background-color: var(--sand-owner);
       color: var(--sand-text);
+    }
+
+    .pill-tdk {
+      background-color: var(--tdk-ice);
+      color: var(--tdk-text);
     }
 
     /* ==========================================================================
@@ -772,8 +788,9 @@
         display: none !important;
       }
 
-      /* Hide Section 7 (Owner Personal Spend) when Store-Only Export Mode is selected */
-      body.export-store-only .section-7-owner {
+      /* Hide Section 7 (Owner Personal Spend) & TDK when Store-Only Export Mode is selected */
+      body.export-store-only .section-7-owner,
+      body.export-store-only .section-tdk {
         display: none !important;
       }
 
@@ -866,7 +883,7 @@
       <div class="brand-badge">SCS</div>
       <div>
         <div class="brand-title">Sabino Canyon Spur — 2026 Bank Statement P&amp;L Mapper</div>
-        <div class="brand-subtitle">Full USAR Store Operating P&amp;L &amp; True Owner Surplus Ledger</div>
+        <div class="brand-subtitle">Full USAR Store Operating P&amp;L, Owner &amp; TDK Surplus Ledger</div>
       </div>
     </div>
     <div class="header-actions">
@@ -949,7 +966,7 @@
               <option value="INCLUSIVE">Bank Statement Amounts (VAT Inclusive)</option>
               <option value="EXCLUSIVE">Extract 15% VAT on Vatable GLs (Excl. VAT)</option>
             </select>
-            <span style="font-size:11.5px; color:var(--text-muted);">Zero-rated GLs (Wages, UIF, Fresh Veg, Donations, Personal) stay untouched</span>
+            <span style="font-size:11.5px; color:var(--text-muted);">Zero-rated GLs (Wages, UIF, Fresh Veg, Donations, Personal, TDK) stay untouched</span>
           </div>
 
           <div class="control-box">
@@ -959,7 +976,7 @@
               Attribute T+1 Card Sales to Trading Date
             </label>
             <select id="exportScopeSelect">
-              <option value="OWNER_TRUE_VIEW">Export Scope: Owner True-View (Incl. Personal 9010–9090)</option>
+              <option value="OWNER_TRUE_VIEW">Export Scope: Owner True-View (Incl. Personal &amp; TDK)</option>
               <option value="STORE_ONLY">Export Scope: Store Operating P&amp;L Only (Ends at NPBT)</option>
             </select>
           </div>
@@ -989,14 +1006,14 @@
           <div class="kpi-sub" id="kpiStoreNetMargin">Store Margin: 0.0%</div>
         </div>
         <div class="kpi-card kpi-sand">
-          <div class="kpi-title">Owner &amp; Personal Spend</div>
+          <div class="kpi-title">Owner &amp; TDK Spend</div>
           <div class="kpi-value" id="kpiOwnerSpend">R 0.00</div>
-          <div class="kpi-sub" id="kpiOwnerSpendSub">Personal &amp; Drawings (9010–9090)</div>
+          <div class="kpi-sub" id="kpiOwnerSpendSub">Personal (9010–9090) &amp; TDK</div>
         </div>
         <div class="kpi-card kpi-mist" id="kpiTrueSurplusCard">
-          <div class="kpi-title">True Net Surplus (After Owner)</div>
+          <div class="kpi-title">Net Surplus (After Owner &amp; TDK)</div>
           <div class="kpi-value" id="kpiTrueSurplus">R 0.00</div>
-          <div class="kpi-sub" id="kpiTrueSurplusSub">Store NPBT less Owner Spend</div>
+          <div class="kpi-sub" id="kpiTrueSurplusSub">Store NPBT less Owner &amp; TDK</div>
         </div>
       </div>
 
@@ -1057,6 +1074,7 @@
               <option value="NEEDS_REVIEW">Needs Review Only</option>
               <option value="MAPPED">Auto / Manually Mapped</option>
               <option value="OWNER_9000">Owner &amp; Personal (9010–9090)</option>
+              <option value="TDK_ONLY">TDK Only (Knysna / TDK)</option>
               <option value="SPLIT">Split Entries</option>
               <option value="EXCLUDED">Balance Sheet / Excluded</option>
             </select>
@@ -1124,7 +1142,7 @@
     <section id="tab-glref" class="tab-panel">
       <div class="card">
         <div class="card-header">
-          <span class="card-title">2026 Spur USAR &amp; Owner Chart of Accounts Reference (Read-Only)</span>
+          <span class="card-title">2026 Spur USAR, Owner &amp; TDK Chart of Accounts Reference (Read-Only)</span>
           <div class="toolbar-group no-print">
             <input type="text" id="glRefSearchInput" placeholder="Filter GL code, account name, or keyword..." style="min-width:260px;" />
           </div>
