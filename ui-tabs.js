@@ -15,6 +15,7 @@
   var state = Core.Store.loadState();
   var expandedGlCodes = {};
   var activeSplitTxId = null;
+  var lastVisibleReviewIds = [];
 
   /* ========================================================================
      1. SHARED APPLICATION CONTROLLER (USED BY MOM-VIEW & EXCEL-APP)
@@ -435,11 +436,19 @@
       return true;
     });
 
+    lastVisibleReviewIds = visibleTxs
+      .filter(function (tx) { return tx.status === "NEEDS_REVIEW" && (!tx.splits || tx.splits.length === 0); })
+      .map(function (tx) { return tx.id; });
+
+    var bulkConfirmBtn = (statusFilter === "NEEDS_REVIEW" && lastVisibleReviewIds.length > 0)
+      ? (' <button type="button" class="btn btn-sage btn-sm" id="btnApproveVisibleReview">Confirm All Visible (' + lastVisibleReviewIds.length + ')</button>')
+      : "";
+
     document.getElementById("auditSummaryStrip").innerHTML =
       '<span>Showing <strong>' + visibleTxs.length + '</strong> of <strong>' + state.transactions.length + '</strong> transactions' +
       (collapsedFeeCount > 0 ? (' (Collapsed ' + collapsedFeeCount + ' sub-R5 bank fees totaling ' + Core.formatZAR(collapsedFeeSum) + ')') : '') +
       '</span>' +
-      '<span>Needs Review: <strong style="color:var(--terracotta-text);">' + pnl.needsReviewCount + '</strong></span>';
+      '<span class="inline-row">Needs Review: <strong style="color:var(--terracotta-text);">' + pnl.needsReviewCount + '</strong>' + bulkConfirmBtn + '</span>';
 
     if (state.transactions.length === 0) {
       document.getElementById("auditTableContainer").innerHTML =
@@ -454,7 +463,7 @@
       '<th class="num" style="width:130px;">Bank Amount</th>' +
       '<th style="width:310px;">2026 GL Account</th>' +
       '<th style="width:95px;">VAT Rule</th>' +
-      '<th style="width:125px;">Actions</th>' +
+      '<th style="width:135px;">Actions</th>' +
       '</tr></thead><tbody>';
 
     if (collapsedFeeCount > 0) {
@@ -511,6 +520,9 @@
           '</select>');
 
       var amtColor = tx.amount >= 0 ? "var(--sage-text)" : "var(--text-main)";
+      var approveBtnHtml = (!isSplit && tx.status === "NEEDS_REVIEW")
+        ? ('<button type="button" class="btn btn-sage btn-sm btn-approve-tx" data-tx-id="' + escapeHtml(tx.id) + '" title="Confirm suggested GL &amp; save rule">&#10003;</button>')
+        : "";
 
       html += '<tr>' +
         '<td><strong>' + escapeHtml(effDate) + '</strong>' + dateNote + '</td>' +
@@ -524,6 +536,7 @@
         '<td>' + glCellHtml + '</td>' +
         '<td>' + vatCellHtml + '</td>' +
         '<td><div class="inline-row">' +
+        approveBtnHtml +
         '<button type="button" class="btn btn-sm btn-open-split" data-tx-id="' + escapeHtml(tx.id) + '">Split</button>' +
         (tx.isManual ? ('<button type="button" class="btn btn-danger btn-sm btn-del-manual" data-tx-id="' + escapeHtml(tx.id) + '">Del</button>') : "") +
         '</div></td>' +
@@ -764,7 +777,7 @@
       titleEl.textContent = "Saved Custom Vendor Auto-Mapping Rules";
       var rules = Core.Store.loadCustomRules();
       if (rules.length === 0) {
-        bodyEl.innerHTML = '<p style="color:var(--text-muted);">No custom vendor rules saved yet. Reassigning any GL code in the Audit tab automatically creates a rule.</p>';
+        bodyEl.innerHTML = '<p style="color:var(--text-muted);">No custom vendor rules saved yet. Confirming or reassigning any GL code in the Audit tab automatically creates a rule.</p>';
       } else {
         var htmlR = '<table><thead><tr><th>Bank Fingerprint Pattern</th><th>Mapped GL Account</th><th style="width:80px;">Action</th></tr></thead><tbody>';
         rules.forEach(function (r, idx) {
@@ -998,6 +1011,28 @@
       persistAndRefresh();
     });
 
+    document.getElementById("auditSummaryStrip").addEventListener("click", function (e) {
+      if (e.target.id === "btnApproveVisibleReview" && lastVisibleReviewIds.length > 0) {
+        if (!confirm("Confirm the currently selected GL accounts for all " + lastVisibleReviewIds.length + " visible transactions?")) {
+          return;
+        }
+        var idSet = {};
+        lastVisibleReviewIds.forEach(function (id) { idSet[id] = true; });
+        state.transactions.forEach(function (tx) {
+          if (idSet[tx.id]) {
+            tx.status = "MAPPED";
+            tx.ruleSource = "Confirmed";
+            var fp = Core.normalizeFingerprint(tx.description, tx.originalDescription);
+            var isGenericFee = /^(standing order fee|external payment fee|monthly account fee|cash deposit fee)$/i.test(fp);
+            if (fp && fp.length >= 3 && !isGenericFee && !tx.isManual) {
+              Core.Store.addCustomRule(fp, tx.glCode);
+            }
+          }
+        });
+        persistAndRefresh();
+      }
+    });
+
     document.getElementById("auditTableContainer").addEventListener("change", function (e) {
       var txId = e.target.getAttribute("data-tx-id");
       if (!txId) return;
@@ -1016,6 +1051,15 @@
       if (e.target.id === "btnUncollapseFeesInline") {
         state.collapseMicroFees = false;
         persistAndRefresh();
+        return;
+      }
+      var approveBtn = e.target.closest(".btn-approve-tx");
+      if (approveBtn) {
+        var appId = approveBtn.getAttribute("data-tx-id");
+        var appTx = state.transactions.find(function (t) { return t.id === appId; });
+        if (appTx) {
+          handleInlineGlReassign(appTx.id, appTx.glCode, -1);
+        }
         return;
       }
       var splitBtn = e.target.closest(".btn-open-split");
