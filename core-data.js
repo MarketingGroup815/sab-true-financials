@@ -218,7 +218,7 @@
   ];
 
   /* ========================================================================
-     3. BUILT-IN REALISTIC CAPITEC SAMPLE CSV (MODELED ON UPLOADED STATEMENT)
+     3. BUILT-IN REALISTIC CAPITEC SAMPLE CSV
      ======================================================================== */
   var SAMPLE_CAPITEC_CSV = [
     "Nr,Account,Posting Date,Transaction Date,Description,Original Description,Parent Category,Category,Amount,Balance",
@@ -250,7 +250,7 @@
   ].join("\n");
 
   /* ========================================================================
-     4. FORMATTING & DATE HELPERS
+     4. FORMATTING, DATE & INVOICE-STRIPPING FINGERPRINT HELPERS
      ======================================================================== */
   function formatZAR(val) {
     var num = Number(val) || 0;
@@ -314,15 +314,46 @@
     return fallbackPostingDate;
   }
 
+  /* Smart Vendor Fingerprint: strips changing invoice numbers, dates, and batch refs */
   function normalizeFingerprint(desc, origDesc) {
-    var base = (origDesc && origDesc.trim()) ? origDesc.trim() : (desc || "").trim();
-    return base
+    var d1 = String(desc || "").trim();
+    var d2 = String(origDesc || "").trim();
+
+    /* Preserve destination account number on recurring transfers (e.g. Recurring Payment to 1054709947) */
+    var recMatch = (d1 + " " + d2).match(/recurring payment to\s+(\d{7,12})/i);
+    if (recMatch) {
+      return "recurring payment to " + recMatch[1];
+    }
+
+    var base = d1 || d2;
+    if (d2 && d2.length >= 4 && !/^(sav|uncategorised|fees|digital payments|miscellaneous)$/i.test(d2)) {
+      base = d2;
+    }
+
+    /* Strip trailing 6+ char uppercase reference codes on mixed-case lines (e.g. MEDEZWDZMSAB) */
+    base = base.replace(/\s+[A-Z0-9]{6,}$/, "");
+
+    var clean = base
       .toLowerCase()
-      .replace(/^(external payment:|debit order:|recurring payment to|card purchase:)\s*/i, "")
-      .replace(/\b\d{4}[\/\-]\d{2}[\/\-]\d{2}\b/g, "")
-      .replace(/\b\d{6}\b/g, "")
+      .replace(/^(external payment:|debit order:|recurring payment to|card purchase:|payment received:|immediate payment:|instant payment:|eft payment:|pos purchase:|online purchase:|scheduled payment:)\s*/i, "")
+      .replace(/\b\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}\b/g, " ")
+      .replace(/\b\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}\b/g, " ")
+      .replace(/\b\d{6,8}\b/g, " ")
+      .replace(/\b(?:ref|reference|inv|invoice|ord|order|po|acc|account|doc|stmt|statement|no|nr)[:.\-\s#]*[a-z0-9\-\/]+/gi, " ")
+      .replace(/#[a-z0-9\-\/]+/gi, " ")
       .replace(/\s+/g, " ")
       .trim();
+
+    /* Repeatedly strip trailing invoice/reference tokens containing digits (e.g. "88412", "inv-901", "spu152") */
+    var stripped = clean.replace(/(?:\s+[-/#]?\s*(?=[a-z0-9]*\d)[a-z0-9\-\/]+)+\s*$/i, "").trim();
+    if (stripped.length >= 3) {
+      clean = stripped;
+    }
+
+    /* Strip isolated trailing marker words left behind (e.g. "ref", "inv", "no") */
+    clean = clean.replace(/\s+(?:ref|inv|invoice|ord|order|no|nr|acc)\s*$/i, "").trim();
+
+    return clean;
   }
 
   function parseNumericCell(val) {
@@ -588,12 +619,28 @@
   }
 
   /* ========================================================================
-     6. BANK-FEE & TDK PRECEDENCE AUTO-CLASSIFICATION ENGINE
+     6. BANK-FEE & TDK PRECEDENCE + INVOICE-AGNOSTIC RULE MATCHING
      ======================================================================== */
+  function matchesVendorPattern(combinedLower, txFp, rawRulePattern) {
+    var patRaw = String(rawRulePattern || "").toLowerCase().replace(/\s+/g, " ").trim();
+    if (!patRaw) return false;
+    if (combinedLower.indexOf(patRaw) !== -1) return true;
+    if (txFp && txFp.indexOf(patRaw) !== -1) return true;
+
+    /* Retroactively strip trailing invoice/reference numbers from older saved rules */
+    var patClean = normalizeFingerprint(patRaw, "");
+    if (patClean && patClean.length >= 3) {
+      if (combinedLower.indexOf(patClean) !== -1) return true;
+      if (txFp && txFp.indexOf(patClean) !== -1) return true;
+    }
+    return false;
+  }
+
   function classifyTransaction(desc, origDesc, amount, customRules) {
     var d1 = String(desc || "").trim();
     var d2 = String(origDesc || "").trim();
-    var combined = (d1 + " | " + d2).toLowerCase();
+    var combined = (d1 + " | " + d2).toLowerCase().replace(/\s+/g, " ");
+    var txFp = normalizeFingerprint(d1, d2);
 
     /* Step 1: Strict Bank-Fee Precedence BEFORE vendor substring rules */
     for (var i = 0; i < BANK_FEE_PATTERNS.length; i++) {
@@ -602,16 +649,15 @@
       }
     }
 
-    /* Step 2: Dedicated TDK / Knysna Rule (routes any Knysna or TDK entry to TDK) */
+    /* Step 2: Dedicated TDK / Knysna Rule */
     if (TDK_PRIORITY_PATTERN.test(d1) || TDK_PRIORITY_PATTERN.test(d2)) {
       return { glCode: "TDK", status: "MAPPED", ruleSource: "TDK Rule" };
     }
 
-    /* Step 3: User-saved custom vendor rules */
+    /* Step 3: User-saved custom vendor rules (invoice/reference-agnostic) */
     var userRules = Array.isArray(customRules) ? customRules : [];
     for (var u = 0; u < userRules.length; u++) {
-      var patU = String(userRules[u].pattern || "").toLowerCase().trim();
-      if (patU && combined.indexOf(patU) !== -1 && GL_MAP[userRules[u].glCode]) {
+      if (GL_MAP[userRules[u].glCode] && matchesVendorPattern(combined, txFp, userRules[u].pattern)) {
         return { glCode: userRules[u].glCode, status: "MAPPED", ruleSource: "Custom Rule" };
       }
     }
@@ -722,7 +768,6 @@
       } else if (acc.section === "SEC_8") {
         glTotals[acc.code] += ln.effectiveAmount;
       } else {
-        /* Expenses, Owner (SEC_7) & TDK (SEC_TDK): outflows (-R) show as positive expenditure */
         glTotals[acc.code] += -ln.effectiveAmount;
       }
     });
@@ -940,6 +985,7 @@
     formatShortMonth: formatShortMonth,
     formatGeneratedDate: formatGeneratedDate,
     normalizeFingerprint: normalizeFingerprint,
+    matchesVendorPattern: matchesVendorPattern,
     parseCsvTextToGrid: parseCsvTextToGrid,
     parseBankGrid: parseBankGrid,
     classifyTransaction: classifyTransaction,
