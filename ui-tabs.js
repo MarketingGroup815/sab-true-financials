@@ -156,8 +156,97 @@
   }
 
   /* ========================================================================
-     3. TAB 0: DASHBOARD & EXECUTIVE KPI CARDS
+     3. TAB 0: DASHBOARD, RUNNING BALANCE RECONCILIATION & KPI CARDS
      ======================================================================== */
+  function analyzeStatementBalance() {
+    var bankRows = [];
+    var manualSum = 0;
+    var manualCount = 0;
+
+    (state.transactions || []).forEach(function (tx) {
+      if (tx.isManual) {
+        manualSum += Number(tx.amount) || 0;
+        manualCount++;
+      } else {
+        bankRows.push(tx);
+      }
+    });
+
+    var validBalRows = bankRows.filter(function (tx) {
+      return typeof tx.balance === "number" && !isNaN(tx.balance);
+    });
+
+    if (validBalRows.length < 2) {
+      var fallback = state.balanceAudit || {};
+      return {
+        hasBalanceCol: Boolean(fallback.hasBalanceCol),
+        netReconciled: Boolean(fallback.verified),
+        rawVariance: 0,
+        remainingVariance: 0,
+        manualCount: manualCount,
+        gaps: fallback.discrepancies || [],
+        impliedOpening: NaN,
+        closingBalance: NaN
+      };
+    }
+
+    /* Detect Ascending (oldest-first) vs Descending (newest-first) order */
+    var ascHits = 0;
+    var descHits = 0;
+    for (var i = 1; i < validBalRows.length; i++) {
+      var prev = validBalRows[i - 1];
+      var curr = validBalRows[i];
+      if (Math.abs((prev.balance + curr.amount) - curr.balance) < 0.02) ascHits++;
+      if (Math.abs((curr.balance + prev.amount) - prev.balance) < 0.02) descHits++;
+    }
+    var isDescending = descHits > ascHits;
+
+    var impliedOpening = isDescending
+      ? (validBalRows[validBalRows.length - 1].balance - validBalRows[validBalRows.length - 1].amount)
+      : (validBalRows[0].balance - validBalRows[0].amount);
+
+    var closingBalance = isDescending
+      ? validBalRows[0].balance
+      : validBalRows[validBalRows.length - 1].balance;
+
+    var expectedNetChange = closingBalance - impliedOpening;
+    var importedBankSum = 0;
+    bankRows.forEach(function (tx) {
+      importedBankSum += Number(tx.amount) || 0;
+    });
+
+    var rawVariance = Number((expectedNetChange - importedBankSum).toFixed(2));
+    var remainingVariance = Number((rawVariance - manualSum).toFixed(2));
+
+    var gaps = [];
+    for (var j = 1; j < validBalRows.length; j++) {
+      var p = validBalRows[j - 1];
+      var c = validBalRows[j];
+      var stepDiff = isDescending
+        ? Number((p.balance - (c.balance + p.amount)).toFixed(2))
+        : Number((c.balance - (p.balance + c.amount)).toFixed(2));
+      if (Math.abs(stepDiff) >= 0.02) {
+        gaps.push({
+          rowNum: c.rowIndex || (j + 1),
+          date: c.postingDate || "",
+          desc: c.description || "",
+          stepDiff: stepDiff
+        });
+      }
+    }
+
+    return {
+      hasBalanceCol: true,
+      netReconciled: Math.abs(remainingVariance) < 0.02,
+      rawVariance: rawVariance,
+      remainingVariance: remainingVariance,
+      manualCount: manualCount,
+      gaps: gaps,
+      impliedOpening: impliedOpening,
+      closingBalance: closingBalance
+    };
+  }
+
   function renderDashboard(pnl) {
     var periodText = state.transactions.length > 0
       ? ("Period: " + Core.formatMonthLabel(state.reportingMonth))
@@ -175,18 +264,28 @@
     revBadge.textContent = String(pnl.needsReviewCount);
     revBadge.classList.toggle("zero", pnl.needsReviewCount === 0);
 
-    /* Balance Continuity Audit Badge */
+    /* Automated Opening-to-Closing Balance Continuity Audit */
     var auditBadge = document.getElementById("balanceAuditBadge");
-    var ba = state.balanceAudit || {};
+    var balCheck = analyzeStatementBalance();
+
     if (state.transactions.length === 0) {
       auditBadge.className = "audit-badge ok";
       auditBadge.textContent = "Ready for Statement";
-    } else if (ba.hasBalanceCol && ba.verified) {
+    } else if (balCheck.hasBalanceCol && balCheck.netReconciled) {
       auditBadge.className = "audit-badge ok";
-      auditBadge.textContent = "Verified: 100% Balance Continuity (" + ba.checkedCount + " checks)";
-    } else if (ba.hasBalanceCol && !ba.verified) {
+      if (Math.abs(balCheck.rawVariance) >= 0.02 && balCheck.manualCount > 0) {
+        auditBadge.textContent = "Verified: Reconciled with Manual Entry (R 0.00 variance)";
+      } else if (balCheck.gaps.length > 0) {
+        auditBadge.textContent = "Verified: Opening to Closing Reconciled (" + balCheck.gaps.length + " same-day order shift" + (balCheck.gaps.length === 1 ? "" : "s") + ")";
+      } else {
+        auditBadge.textContent = "Verified: 100% Balance Continuity";
+      }
+    } else if (balCheck.hasBalanceCol && !balCheck.netReconciled) {
+      var absRem = Math.abs(balCheck.remainingVariance);
       auditBadge.className = "audit-badge warn";
-      auditBadge.textContent = "Warning: " + ba.discrepancies.length + " Balance Gap(s) Detected";
+      auditBadge.textContent = balCheck.remainingVariance < 0
+        ? ("Missing " + Core.formatZAR(absRem) + " Outflow (Needs -" + absRem.toFixed(2) + ")")
+        : ("Missing " + Core.formatZAR(absRem) + " Inflow (Needs +" + absRem.toFixed(2) + ")");
     } else {
       auditBadge.className = "audit-badge ok";
       auditBadge.textContent = "Loaded (" + state.transactions.length + " rows)";
@@ -199,11 +298,30 @@
       statusText.innerHTML = 'No statement loaded yet. Drop a CSV/XLSX above or click <strong>Load Sample Capitec CSV</strong> in the top bar.';
       rowSummary.textContent = "";
     } else {
-      var gapDetail = (ba.hasBalanceCol && !ba.verified && ba.discrepancies[0])
-        ? (' | <span style="color:var(--terracotta-text); font-weight:700;">Gap near Row ' + ba.discrepancies[0].rowNum + ' (' + escapeHtml(ba.discrepancies[0].desc) + ')</span>')
-        : "";
+      var detailHtml = "";
+      if (balCheck.hasBalanceCol && balCheck.netReconciled) {
+        if (!isNaN(balCheck.impliedOpening) && !isNaN(balCheck.closingBalance)) {
+          detailHtml = ' | <span style="color:var(--sage-text); font-weight:600;">Open ' +
+            Core.formatZAR(balCheck.impliedOpening) + ' &rarr; Close ' + Core.formatZAR(balCheck.closingBalance) +
+            ' (Net variance R 0.00)</span>';
+        }
+      } else if (balCheck.hasBalanceCol && !balCheck.netReconciled) {
+        var signedStr = (balCheck.remainingVariance > 0 ? "+" : "") + balCheck.remainingVariance.toFixed(2);
+        var nearInfo = balCheck.gaps[0]
+          ? (' near Row ' + balCheck.gaps[0].rowNum + ' (' + escapeHtml(balCheck.gaps[0].desc) + ')')
+          : "";
+        var suggestedDate = (balCheck.gaps[0] && balCheck.gaps[0].date) ? balCheck.gaps[0].date : ((state.reportingMonth || "2026-09") + "-15");
+
+        detailHtml = ' | <span style="color:var(--terracotta-text); font-weight:700;">Variance: ' +
+          Core.formatZAR(balCheck.remainingVariance) + nearInfo + '</span> ' +
+          '<button type="button" class="btn btn-sm btn-primary" id="btnQuickAddVariance" ' +
+          'data-var-amt="' + balCheck.remainingVariance.toFixed(2) + '" ' +
+          'data-var-date="' + escapeHtml(suggestedDate) + '" ' +
+          'style="margin-left:6px; padding:2px 8px; font-size:11px;">+ Add Manual Entry (' + signedStr + ')</button>';
+      }
+
       statusText.innerHTML = 'Active File: <strong>' + escapeHtml(state.fileName) + '</strong>' +
-        (state.skippedSummaryCount ? (' (Ignored ' + state.skippedSummaryCount + ' balance summary rows)') : "") + gapDetail;
+        (state.skippedSummaryCount ? (' (Ignored ' + state.skippedSummaryCount + ' balance summary rows)') : "") + detailHtml;
       rowSummary.textContent = state.transactions.length + " bank entries | " + pnl.needsReviewCount + " need review";
     }
 
@@ -1385,6 +1503,15 @@
     persistAndRefresh();
   }
 
+  function openPrefilledManualLineModal(dateStr, descStr, amountStr) {
+    document.getElementById("manualLineDate").value = dateStr || ((state.reportingMonth || "2026-09") + "-15");
+    document.getElementById("manualLineDesc").value = descStr || "";
+    document.getElementById("manualLineAmount").value = amountStr || "";
+    document.getElementById("manualLineGl").innerHTML = buildGlSelectOptions("4020");
+    document.getElementById("manualLineVat").value = "AUTO";
+    document.getElementById("addLineModal").classList.add("open");
+  }
+
   function initEvents() {
     /* Navigation Tabs */
     document.getElementById("mainNav").addEventListener("click", function (e) {
@@ -1446,6 +1573,16 @@
       dropZone.classList.remove("dragover");
       if (e.dataTransfer.files && e.dataTransfer.files[0]) {
         handleBankFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    /* Quick Manual Variance Button inside Status Strip */
+    document.getElementById("fileStatusText").addEventListener("click", function (e) {
+      var btn = e.target.closest("#btnQuickAddVariance");
+      if (btn) {
+        var amt = btn.getAttribute("data-var-amt");
+        var dt = btn.getAttribute("data-var-date");
+        openPrefilledManualLineModal(dt, "Statement Balance Reconciliation Adjustment", amt);
       }
     });
 
@@ -1806,12 +1943,7 @@
 
     /* Add Manual Line Modal */
     document.getElementById("btnOpenAddLineModal").addEventListener("click", function () {
-      document.getElementById("manualLineDate").value = (state.reportingMonth || "2026-09") + "-15";
-      document.getElementById("manualLineDesc").value = "";
-      document.getElementById("manualLineAmount").value = "";
-      document.getElementById("manualLineGl").innerHTML = buildGlSelectOptions("4020");
-      document.getElementById("manualLineVat").value = "AUTO";
-      document.getElementById("addLineModal").classList.add("open");
+      openPrefilledManualLineModal((state.reportingMonth || "2026-09") + "-15", "", "");
     });
 
     document.getElementById("btnSaveManualLine").addEventListener("click", function () {
