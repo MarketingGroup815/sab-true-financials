@@ -16,7 +16,7 @@
   };
 
   /* ========================================================================
-     1. FULL 2026 SPUR USAR + OWNER + RECONCILIATION CHART OF ACCOUNTS
+     1. FULL 2026 SPUR USAR + OWNER + TDK + RECONCILIATION CHART OF ACCOUNTS
      ======================================================================== */
   var SECTIONS = [
     { id: "SEC_1", codeRange: "4000–4999", title: "Revenue", type: "REVENUE", exportable: true },
@@ -26,6 +26,7 @@
     { id: "SEC_5", codeRange: "8000–8499", title: "Occupancy & Fixed Overheads", type: "EXPENSE", exportable: true },
     { id: "SEC_6", codeRange: "8500–8999", title: "Non-Operating & Finance Costs", type: "EXPENSE", exportable: true },
     { id: "SEC_7", codeRange: "9000–9499", title: "Owner & Personal Expenditure", type: "OWNER", exportable: "OWNER_ONLY" },
+    { id: "SEC_TDK", codeRange: "TDK", title: "TDK", type: "TDK", exportable: "OWNER_ONLY" },
     { id: "SEC_8", codeRange: "NON-PNL", title: "Balance Sheet & Excluded Items (In-App Reconciliation Only)", type: "RECON", exportable: false }
   ];
 
@@ -84,7 +85,7 @@
 
     /* SECTION 5: OCCUPANCY & FIXED OVERHEADS (8000-8499) */
     { code: "8010", name: "Base Store Rental", section: "SEC_5", vatMode: "STD_15", keywords: "Base Rent, Store Rental, Lease Rental, Landlord Rent" },
-    { code: "8020", name: "Turnover Rent & Centre Operating Costs", section: "SEC_5", vatMode: "STD_15", keywords: "TO Rent, Turnover Rent, The Rex Ext TDK TO Rent, Centre Levy, Operating Costs" },
+    { code: "8020", name: "Turnover Rent & Centre Operating Costs", section: "SEC_5", vatMode: "STD_15", keywords: "TO Rent, Turnover Rent, Centre Levy, Operating Costs" },
     { code: "8030", name: "Rates, Taxes & CID Levies", section: "SEC_5", vatMode: "ZERO_EXEMPT", keywords: "Municipal Rates, Property Rates, CID Levy, Assessment Rates" },
     { code: "8040", name: "Commercial & Group Risk Insurance", section: "SEC_5", vatMode: "STD_15", keywords: "Santam, Hollard, Old Mutual Insure, Business Insurance, Glass Insurance" },
     { code: "8050", name: "Equipment Rental & Operating Leases", section: "SEC_5", vatMode: "STD_15", keywords: "Dishwasher Rental, Coffee Machine Lease, Ice Machine Rental, Speedpoint Rental" },
@@ -102,6 +103,9 @@
     { code: "9050", name: "Personal Travel, Dining & Retail Spend", section: "SEC_7", vatMode: "ZERO_EXEMPT", keywords: "LekkeSlaap, Takealot, Restaurants, Wine Farm, Clothing" },
     { code: "9090", name: "Sundry Owner / Non-Business Expenditure", section: "SEC_7", vatMode: "ZERO_EXEMPT", keywords: "Personal Sundry, Private Expense" },
 
+    /* SECTION TDK: DEDICATED KNYSNA / TDK CATEGORY */
+    { code: "TDK", name: "TDK (Knysna / TDK Entries)", section: "SEC_TDK", vatMode: "ZERO_EXEMPT", keywords: "TDK, Knysna, The Rex Ext TDK" },
+
     /* SECTION 8: BALANCE SHEET & EXCLUDED ITEMS (IN-APP RECONCILIATION ONLY) */
     { code: "BS-VAT", name: "VAT Control Account – SARS Settlement", section: "SEC_8", vatMode: "ZERO_EXEMPT", keywords: "SARS VAT201, VAT Payment, VAT Refund" },
     { code: "BS-CAP", name: "Business Loan Principal & Capital Equipment (CapEx)", section: "SEC_8", vatMode: "ZERO_EXEMPT", keywords: "Loan Repayment, CapEx, Kitchen Equipment Purchase, Asset Purchase" },
@@ -114,7 +118,7 @@
   });
 
   /* ========================================================================
-     2. STRICT BANK-FEE PRECEDENCE & DEFAULT SA / CAPITEC RULES
+     2. STRICT BANK-FEE & TDK PRECEDENCE + DEFAULT SA / CAPITEC RULES
      ======================================================================== */
   var BANK_FEE_PATTERNS = [
     /^standing order fee$/i,
@@ -128,7 +132,13 @@
     /bank charges/i
   ];
 
+  var TDK_PRIORITY_PATTERN = /(knysna|\btdk\b)/i;
+
   var DEFAULT_VENDOR_RULES = [
+    /* TDK / Knysna */
+    { pattern: "knysna", glCode: "TDK", source: "TDK Rule" },
+    { pattern: "tdk", glCode: "TDK", source: "TDK Rule" },
+
     /* Revenue */
     { pattern: "capitec card machine sales", glCode: "4010", source: "Built-in" },
     { pattern: "possettle", glCode: "4010", source: "Built-in" },
@@ -181,7 +191,6 @@
     /* Occupancy (Turnover Rent evaluated before general Rent) */
     { pattern: "to rent", glCode: "8020", source: "Built-in" },
     { pattern: "turnover rent", glCode: "8020", source: "Built-in" },
-    { pattern: "the rex ext tdk to rent", glCode: "8020", source: "Built-in" },
     { pattern: "store rental", glCode: "8010", source: "Built-in" },
     { pattern: "base rent", glCode: "8010", source: "Built-in" },
     { pattern: "santam", glCode: "8040", source: "Built-in" },
@@ -236,7 +245,7 @@
     "21,1054708812,2026/09/18,2026/09/18 16:30,Card Purchase: Checkers Sixty60 Brackenfell,CHECKERS SIXTY60 260918,Groceries,Personal,-1845.60,-27857.29",
     "22,1054708812,2026/09/20,2026/09/20 11:12,External Payment: Boland Cold Storage 88412,BOLAND COLD STORAGE 88412,Uncategorised,Uncategorised,-9650.00,-37507.29",
     "23,1054708812,2026/09/25,2026/09/25 10:00,External Payment: SARS VAT201 Settlement,SARS VAT201 260925,Tax,VAT,-14200.00,-51707.29",
-    "24,1054708812,2026/09/28,2026/09/28 15:10,External Payment: Malmesbury Hardware Inv 402,MALMESBURY HARDWARE 402,Uncategorised,Uncategorised,-1290.00,-52997.29",
+    "24,1054708812,2026/09/28,2026/09/28 15:10,External Payment: Knysna Supplier Deposit Ref 901,KNYSNA SUPPLIER 901,Uncategorised,Uncategorised,-1290.00,-52997.29",
     "25,1054708812,2026/10/01,2026/10/01 07:15,Capitec Card Machine Sales for 2026/09/30,CAPITEC  0110PosSettle 260930,Sales & Revenue,Card Machine Sales,49820.00,-3177.29"
   ].join("\n");
 
@@ -278,12 +287,10 @@
   function normalizeDateStr(raw) {
     if (!raw) return "";
     var s = String(raw).trim();
-    /* Match YYYY/MM/DD or YYYY-MM-DD (with optional HH:MM) */
     var m1 = s.match(/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
     if (m1) {
       return m1[1] + "-" + String(m1[2]).padStart(2, "0") + "-" + String(m1[3]).padStart(2, "0");
     }
-    /* Match DD/MM/YYYY or DD-MM-YYYY */
     var m2 = s.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
     if (m2) {
       return m2[3] + "-" + String(m2[2]).padStart(2, "0") + "-" + String(m2[1]).padStart(2, "0");
@@ -291,18 +298,15 @@
     return s.slice(0, 10);
   }
 
-  /* Recommendation 3: Extract actual card trading date from Capitec settlement descriptions */
   function extractCardTradingDate(desc, origDesc, fallbackPostingDate) {
     var combined = (desc || "") + " " + (origDesc || "");
     if (!/(card machine sales|possettle|speedpoint)/i.test(combined)) {
       return fallbackPostingDate;
     }
-    /* Look for explicit YYYY/MM/DD or YYYY-MM-DD */
     var mFull = combined.match(/(\d{4})[\/\-](\d{2})[\/\-](\d{2})/);
     if (mFull) {
       return mFull[1] + "-" + mFull[2] + "-" + mFull[3];
     }
-    /* Look for trailing YYMMDD (e.g. PosSettle 260906 -> 2026-09-06) */
     var mShort = combined.match(/possettle\s+(\d{2})(\d{2})(\d{2})/i);
     if (mShort) {
       return "20" + mShort[1] + "-" + mShort[2] + "-" + mShort[3];
@@ -310,7 +314,6 @@
     return fallbackPostingDate;
   }
 
-  /* Recommendation 1: Dual-column fingerprint normalization stripping dates & noise */
   function normalizeFingerprint(desc, origDesc) {
     var base = (origDesc && origDesc.trim()) ? origDesc.trim() : (desc || "").trim();
     return base
@@ -448,14 +451,12 @@
     return cols;
   }
 
-  /* Recommendation 2: Verify running balance continuity across imported rows */
   function auditRunningBalances(transactions) {
     var withBal = transactions.filter(function (t) { return !isNaN(t.balance); });
     if (withBal.length < 2) {
       return { hasBalanceCol: false, verified: true, checkedCount: 0, discrepancies: [] };
     }
 
-    /* Detect ascending vs descending bank statement order */
     var ascMatches = 0;
     var descMatches = 0;
     for (var i = 1; i < Math.min(withBal.length, 15); i++) {
@@ -507,7 +508,6 @@
       var category = cols.category >= 0 ? String(row[cols.category] || "").trim() : "";
       var combinedText = (desc + " " + origDesc).trim();
 
-      /* Ignore Opening/Closing/Brought Forward/Carried Forward balance rows */
       if (/^(opening balance|closing balance|balance brought forward|balance carried forward|brought forward|carried forward|subtotal|total)/i.test(desc) ||
           /^(opening balance|closing balance|balance brought forward|balance carried forward)/i.test(origDesc)) {
         skippedSummaryCount++;
@@ -588,21 +588,26 @@
   }
 
   /* ========================================================================
-     6. BANK-FEE-FIRST AUTO-CLASSIFICATION ENGINE
+     6. BANK-FEE & TDK PRECEDENCE AUTO-CLASSIFICATION ENGINE
      ======================================================================== */
   function classifyTransaction(desc, origDesc, amount, customRules) {
     var d1 = String(desc || "").trim();
     var d2 = String(origDesc || "").trim();
     var combined = (d1 + " | " + d2).toLowerCase();
 
-    /* Step 1 (Rec 5): Strict Bank-Fee Precedence BEFORE vendor substring rules */
+    /* Step 1: Strict Bank-Fee Precedence BEFORE vendor substring rules */
     for (var i = 0; i < BANK_FEE_PATTERNS.length; i++) {
       if (BANK_FEE_PATTERNS[i].test(d1) || BANK_FEE_PATTERNS[i].test(d2)) {
         return { glCode: "7460", status: "MAPPED", ruleSource: "Bank Fee Rule" };
       }
     }
 
-    /* Step 2: User-saved custom vendor rules */
+    /* Step 2: Dedicated TDK / Knysna Rule (routes any Knysna or TDK entry to TDK) */
+    if (TDK_PRIORITY_PATTERN.test(d1) || TDK_PRIORITY_PATTERN.test(d2)) {
+      return { glCode: "TDK", status: "MAPPED", ruleSource: "TDK Rule" };
+    }
+
+    /* Step 3: User-saved custom vendor rules */
     var userRules = Array.isArray(customRules) ? customRules : [];
     for (var u = 0; u < userRules.length; u++) {
       var patU = String(userRules[u].pattern || "").toLowerCase().trim();
@@ -611,21 +616,21 @@
       }
     }
 
-    /* Step 3: Built-in South African & Capitec restaurant rules */
+    /* Step 4: Built-in South African & Capitec restaurant rules */
     for (var b = 0; b < DEFAULT_VENDOR_RULES.length; b++) {
       var patB = DEFAULT_VENDOR_RULES[b].pattern.toLowerCase();
       if (combined.indexOf(patB) !== -1 && GL_MAP[DEFAULT_VENDOR_RULES[b].glCode]) {
-        return { glCode: DEFAULT_VENDOR_RULES[b].glCode, status: "MAPPED", ruleSource: "Auto Rule" };
+        return { glCode: DEFAULT_VENDOR_RULES[b].glCode, status: "MAPPED", ruleSource: DEFAULT_VENDOR_RULES[b].source || "Auto Rule" };
       }
     }
 
-    /* Step 4: Unrecognized -> Flag as Needs Review */
+    /* Step 5: Unrecognized -> Flag as Needs Review */
     var fallbackGl = amount > 0 ? "4090" : "7480";
     return { glCode: fallbackGl, status: "NEEDS_REVIEW", ruleSource: "Needs Review" };
   }
 
   /* ========================================================================
-     7. VAT EXTRACTION & P&L + OWNER TRUE SURPLUS AGGREGATOR
+     7. VAT EXTRACTION & P&L + OWNER + TDK SURPLUS AGGREGATOR
      ======================================================================== */
   function getEffectiveAmount(rawAmount, glCode, vatOverride, taxBasis) {
     var amt = Number(rawAmount) || 0;
@@ -713,13 +718,11 @@
       var acc = GL_MAP[ln.glCode] || GL_MAP["7480"];
       glLines[acc.code].push(ln);
       if (acc.section === "SEC_1") {
-        /* Revenue: inflows positive, contra-revenue outflows negative */
         glTotals[acc.code] += ln.effectiveAmount;
       } else if (acc.section === "SEC_8") {
-        /* Recon items keep signed cash flow */
         glTotals[acc.code] += ln.effectiveAmount;
       } else {
-        /* Expense & Owner sections: outflows (-R) display as positive expenditure */
+        /* Expenses, Owner (SEC_7) & TDK (SEC_TDK): outflows (-R) show as positive expenditure */
         glTotals[acc.code] += -ln.effectiveAmount;
       }
     });
@@ -752,7 +755,8 @@
     var storeNetMarginPct = totalRevenue !== 0 ? (storeNetProfit / totalRevenue) * 100 : 0;
 
     var totalOwnerSpend = sumSection("SEC_7");
-    var trueNetSurplus = storeNetProfit - totalOwnerSpend;
+    var totalTdk = sumSection("SEC_TDK");
+    var trueNetSurplus = storeNetProfit - totalOwnerSpend - totalTdk;
 
     var sec8NetCash = sumSection("SEC_8");
     var rawBankNetMovement = rawInflows + rawOutflows;
@@ -783,6 +787,7 @@
       storeNetProfit: storeNetProfit,
       storeNetMarginPct: storeNetMarginPct,
       totalOwnerSpend: totalOwnerSpend,
+      totalTdk: totalTdk,
       trueNetSurplus: trueNetSurplus,
       sec8NetCash: sec8NetCash,
       vatExtractedNet: vatExtractedNet
@@ -924,7 +929,6 @@
     }
   };
 
-  /* Expose unified API on window.SabinoCore */
   window.SabinoCore = {
     SECTIONS: SECTIONS,
     CHART_OF_ACCOUNTS: CHART_OF_ACCOUNTS,
