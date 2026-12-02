@@ -1188,7 +1188,7 @@
           '<td class="col-gl"><strong>' + escapeHtml(acc.code) + '</strong></td>' +
           '<td>' + arrowHtml + '<span class="acc-name">' + escapeHtml(acc.name) + '</span>' + countHtml + '</td>' +
           '<td class="num">' + Core.formatZAR(val) + '</td>' +
-          '<td class="num col-pct">' + pctStr(val) + '</td>' +
+          '<td class="num col-pct">' + (secId === "SEC_8" ? "—" : pctStr(val)) + '</td>' +
           '</tr>';
 
         if (hasTx) {
@@ -1204,7 +1204,7 @@
                   '</tr></thead><tbody>';
 
           txList.forEach(function (ln) {
-            var dispVal = (secId === "SEC_1") ? ln.effectiveAmount : -ln.effectiveAmount;
+            var dispVal = (secId === "SEC_1" || secId === "SEC_8") ? ln.effectiveAmount : -ln.effectiveAmount;
             var effVat = (ln.vatOverride && ln.vatOverride !== "AUTO") ? ln.vatOverride : acc.vatMode;
             var vatText = effVat === "STD_15" ? "15% VAT" : "0% / Exempt";
             var refSub = (ln.originalDescription && ln.originalDescription !== ln.description)
@@ -1227,7 +1227,7 @@
         '<td class="col-gl"></td>' +
         '<td>' + escapeHtml(subtotalLabel) + '</td>' +
         '<td class="num">' + Core.formatZAR(secTotal) + '</td>' +
-        '<td class="num col-pct">' + pctStr(secTotal) + '</td>' +
+        '<td class="num col-pct">' + (secId === "SEC_8" ? "—" : pctStr(secTotal)) + '</td>' +
         '</tr>';
 
       return out;
@@ -1263,6 +1263,16 @@
       tbodyHtml += buildExportSection("SEC_7", "TOTAL OWNER & PERSONAL EXPENDITURE", "sec-owner", "");
       tbodyHtml += buildExportSection("SEC_TDK", "TOTAL TDK", "sec-tdk", "sub-tdk");
       tbodyHtml += buildExportKpiRow("NET SURPLUS (AFTER OWNER & TDK)", pnl.trueNetSurplus, "owner-total-row");
+
+      tbodyHtml += buildExportSection("SEC_8", "TOTAL NON-P&L / BALANCE SHEET CASH ITEMS", "sec-recon", "");
+      tbodyHtml += '<tr class="recon-total-row sec-recon">' +
+        '<td class="col-gl"></td>' +
+        '<td>RECONCILED BANK NET CASH MOVEMENT (In-App Checksum)</td>' +
+        '<td class="num">' + Core.formatZAR(pnl.trueNetSurplus + pnl.sec8NetCash) + '</td>' +
+        '<td class="num col-pct">—</td>' +
+        '</tr>';
+    } else {
+      tbodyHtml += buildExportSection("SEC_8", "TOTAL NON-P&L / BALANCE SHEET CASH ITEMS", "sec-recon", "");
     }
 
     var combinedOwnerTdk = pnl.totalOwnerSpend + pnl.totalTdk;
@@ -1291,6 +1301,7 @@
       '    --navy: #1f3347; --steel: #3a6073; --mist: #eef3f7; --border: #d5dee6;\n' +
       '    --text: #1c2833; --muted: #5d6d7e; --sage-bg: #eaf5ee; --sage-txt: #1e6b3b;\n' +
       '    --terra-bg: #fdf0ed; --terra-txt: #9e2a1c; --owner-bg: #f6f2fa; --tdk-bg: #eef7f6;\n' +
+      '    --recon-bg: #f4f6f8;\n' +
       '  }\n' +
       '  * { box-sizing: border-box; }\n' +
       '  body { margin: 0; padding: 20px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: #f4f6f9; color: var(--text); font-size: 13.5px; }\n' +
@@ -1335,7 +1346,9 @@
       '  tr.kpi-row td { background: #e3edf5; font-weight: 800; color: var(--navy); border-top: 1.5px solid #9db3c7; border-bottom: 2px solid #9db3c7; font-size: 13.5px; }\n' +
       '  tr.sec-owner td { background-color: var(--owner-bg); }\n' +
       '  tr.sec-tdk td { background-color: var(--tdk-bg); }\n' +
+      '  tr.sec-recon td { background-color: var(--recon-bg); }\n' +
       '  tr.owner-total-row td { background: #e6dcf2; font-weight: 800; color: #361d54; border-top: 2px solid #b9a2d6; border-bottom: 2px solid #b9a2d6; }\n' +
+      '  tr.recon-total-row td { background: #e8edf2; font-weight: 800; color: var(--navy); border-top: 1.5px solid #b8c7d4; border-bottom: 2px solid #9db3c7; }\n' +
       '  tr.drill-row { display: none; }\n' +
       '  tr.drill-row.open { display: table-row; }\n' +
       '  tr.drill-row > td { padding: 0 10px 12px 34px; background: #fbfcfe; }\n' +
