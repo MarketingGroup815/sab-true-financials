@@ -16,6 +16,9 @@
   var expandedGlCodes = {};
   var activeSplitTxId = null;
   var lastVisibleReviewIds = [];
+  var pendingQbPrompt = null;
+
+  var GENERIC_FEE_REGEX = /^(standing order fee|external payment fee|monthly account fee|cash deposit fee|notification fee|debit order fee|service fee|admin fee)$/i;
 
   /* ========================================================================
      1. SHARED APPLICATION CONTROLLER (USED BY MOM-VIEW & EXCEL-APP)
@@ -77,6 +80,7 @@
      2. FILE UPLOADER (CSV + XLSX/XLS) & RE-CLASSIFICATION
      ======================================================================== */
   function ingestParsedResult(parsed) {
+    pendingQbPrompt = null;
     state.fileName = parsed.fileName;
     state.transactions = parsed.transactions;
     state.skippedSummaryCount = parsed.skippedSummaryCount || 0;
@@ -383,7 +387,7 @@
   }
 
   /* ========================================================================
-     5. TAB 2: VENDOR_MAPPING_AUDIT (WITH MICRO-FEE COLLAPSE & INLINE RULES)
+     5. TAB 2: VENDOR_MAPPING_AUDIT & SELECTIVE QUICKBOOKS-STYLE RULE PROMPT
      ======================================================================== */
   function populateAuditGlFilter() {
     var sel = document.getElementById("auditGlFilterSelect");
@@ -397,7 +401,163 @@
     if (prev) sel.value = prev;
   }
 
+  function findMatchingTransactions(keyword, targetGlCode, excludeTxId) {
+    var cleanKw = String(keyword || "").toLowerCase().replace(/\s+/g, " ").trim();
+    if (cleanKw.length < 3) return [];
+
+    return state.transactions.filter(function (other) {
+      if (other.id === excludeTxId) return false;
+      if (Array.isArray(other.splits) && other.splits.length > 0) return false;
+      if (other.isManual) return false;
+      if (GENERIC_FEE_REGEX.test(String(other.description || "").trim())) return false;
+      if (other.status !== "NEEDS_REVIEW" && other.glCode === targetGlCode) return false;
+
+      var otherCombined = (other.description + " | " + (other.originalDescription || "")).toLowerCase().replace(/\s+/g, " ");
+      var otherFp = Core.normalizeFingerprint(other.description, other.originalDescription);
+      return Core.matchesVendorPattern(otherCombined, otherFp, cleanKw);
+    });
+  }
+
+  function ensureQbPromptContainer() {
+    var container = document.getElementById("qbRulePromptContainer");
+    if (!container) {
+      var auditTable = document.getElementById("auditTableContainer");
+      if (auditTable && auditTable.parentNode) {
+        container = document.createElement("div");
+        container.id = "qbRulePromptContainer";
+        auditTable.parentNode.insertBefore(container, auditTable);
+      }
+    }
+    return container;
+  }
+
+  function buildQbDynamicHtml() {
+    if (!pendingQbPrompt) return "";
+    var matches = findMatchingTransactions(
+      pendingQbPrompt.keyword,
+      pendingQbPrompt.glCode,
+      pendingQbPrompt.sourceTxId
+    );
+
+    if (!pendingQbPrompt.selectedIds) pendingQbPrompt.selectedIds = {};
+    var selectedMatches = [];
+    matches.forEach(function (m) {
+      if (pendingQbPrompt.selectedIds[m.id] === undefined) {
+        pendingQbPrompt.selectedIds[m.id] = true;
+      }
+      if (pendingQbPrompt.selectedIds[m.id]) {
+        selectedMatches.push(m);
+      }
+    });
+
+    var selCount = selectedMatches.length;
+    var applyOnlyBtnHtml = matches.length > 0
+      ? ('<button type="button" class="btn btn-primary btn-sm" id="btnQbApplySelectedOnly"' +
+         (selCount === 0 ? ' disabled style="opacity:0.5; cursor:not-allowed;"' : '') +
+         '>Apply to Selected (' + selCount + ')</button>')
+      : "";
+
+    var saveRuleBtnLabel = selCount > 0
+      ? ("Apply to Selected (" + selCount + ") & Save Rule")
+      : "Save Rule for Future Months";
+
+    var checklistHtml = "";
+    if (matches.length > 0) {
+      checklistHtml +=
+        '<div style="display:flex; align-items:center; justify-content:space-between; font-size:11.5px; color:var(--text-muted); margin-top:8px; padding-top:8px; border-top:1px solid var(--border-subtle);">' +
+          '<span>Tick which matching transactions to update (<strong>' + selCount + ' of ' + matches.length + '</strong> selected):</span>' +
+          '<span class="inline-row" style="gap:6px;">' +
+            '<button type="button" class="btn btn-sm" id="btnQbSelectAll" style="padding:2px 8px; font-size:11px;">Select All</button>' +
+            '<button type="button" class="btn btn-sm" id="btnQbSelectNone" style="padding:2px 8px; font-size:11px;">Deselect All</button>' +
+          '</span>' +
+        '</div>' +
+        '<div style="max-height:195px; overflow-y:auto; margin-top:6px; border:1px solid var(--border-subtle); border-radius:6px; background:#fff;">';
+
+      matches.forEach(function (m) {
+        var isChecked = Boolean(pendingQbPrompt.selectedIds[m.id]);
+        var effDate = state.t1Cutoff ? (m.tradingDate || m.postingDate) : m.postingDate;
+        var amtColor = m.amount >= 0 ? "var(--sage-text)" : "var(--text-main)";
+        var curStatusBadge = m.status === "NEEDS_REVIEW"
+          ? '<span class="pill-tag pill-review" style="font-size:10px; padding:1px 6px;">Needs Review</span>'
+          : ('<span class="pill-tag pill-ok" style="font-size:10px; padding:1px 6px;">Currently ' + escapeHtml(m.glCode) + '</span>');
+
+        checklistHtml +=
+          '<label class="qb-match-row" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 10px; border-bottom:1px solid var(--border-subtle); cursor:pointer; background:' + (isChecked ? '#f6fbf7' : '#ffffff') + '; font-size:12px;">' +
+            '<span style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">' +
+              '<input type="checkbox" class="qb-match-chk" data-tx-id="' + escapeHtml(m.id) + '"' + (isChecked ? ' checked' : '') + ' style="width:15px; height:15px; accent-color:var(--sage-accent); flex-shrink:0;" />' +
+              '<span style="white-space:nowrap; color:var(--text-muted); font-weight:600;">' + escapeHtml(effDate) + '</span>' +
+              '<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; color:var(--text-main);" title="' + escapeHtml(m.description + (m.originalDescription ? ' | ' + m.originalDescription : '')) + '">' +
+                escapeHtml(m.description) +
+                (m.originalDescription && m.originalDescription !== m.description
+                  ? (' <span style="font-weight:400; color:var(--text-muted);">(' + escapeHtml(m.originalDescription) + ')</span>')
+                  : '') +
+              '</span>' +
+            '</span>' +
+            '<span style="display:flex; align-items:center; gap:10px; flex-shrink:0;">' +
+              curStatusBadge +
+              '<strong style="min-width:92px; text-align:right; color:' + amtColor + ';">' + Core.formatZAR(m.amount) + '</strong>' +
+            '</span>' +
+          '</label>';
+      });
+
+      checklistHtml += '</div>';
+    } else {
+      checklistHtml =
+        '<div style="font-size:11.5px; color:var(--text-muted); margin-top:6px;">No other unmapped or different-GL transactions match this keyword in the current statement.</div>';
+    }
+
+    return checklistHtml +
+      '<div class="inline-row" style="justify-content:flex-end; margin-top:8px;">' +
+        applyOnlyBtnHtml +
+        '<button type="button" class="btn btn-sage btn-sm" id="btnQbApplyAndSaveRule">' + escapeHtml(saveRuleBtnLabel) + '</button>' +
+        '<button type="button" class="btn btn-sm" id="btnQbJustOne">Just This One</button>' +
+      '</div>';
+  }
+
+  function renderQbPromptBanner() {
+    var container = ensureQbPromptContainer();
+    if (!container) return;
+
+    if (!pendingQbPrompt) {
+      container.innerHTML = "";
+      return;
+    }
+
+    var acc = Core.GL_MAP[pendingQbPrompt.glCode];
+    if (!acc) {
+      pendingQbPrompt = null;
+      container.innerHTML = "";
+      return;
+    }
+
+    var glLabel = acc.code + " — " + acc.name;
+    container.innerHTML =
+      '<div style="background:var(--mist-light); border:1.5px solid var(--steel-accent); border-radius:8px; padding:10px 14px; margin-bottom:10px;">' +
+        '<div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">' +
+          '<span class="pill-tag pill-split">QuickBooks Match</span>' +
+          '<span style="font-size:12.5px; color:var(--text-main);">' +
+            'Assign <strong>' + escapeHtml(glLabel) + '</strong> to other transactions matching:' +
+          '</span>' +
+          '<input type="text" id="qbPromptKeywordInput" value="' + escapeHtml(pendingQbPrompt.keyword) + '" ' +
+            'title="Edit vendor keyword to broaden or narrow matches" ' +
+            'style="font-size:12.5px; font-weight:600; padding:4px 8px; border:1px solid var(--steel-accent); border-radius:5px; min-width:220px; background:#fff;" />' +
+        '</div>' +
+        '<div id="qbPromptDynamicZone">' + buildQbDynamicHtml() + '</div>' +
+      '</div>';
+  }
+
+  function refreshQbDynamicZoneOnly() {
+    var zone = document.getElementById("qbPromptDynamicZone");
+    if (zone) {
+      zone.innerHTML = buildQbDynamicHtml();
+    } else {
+      renderQbPromptBanner();
+    }
+  }
+
   function renderAuditTable(pnl) {
+    renderQbPromptBanner();
+
     var search = (document.getElementById("auditSearchInput").value || "").toLowerCase().trim();
     var statusFilter = document.getElementById("auditFilterSelect").value || "ALL";
     var glFilter = document.getElementById("auditGlFilterSelect").value || "ALL";
@@ -539,7 +699,7 @@
 
       var amtColor = tx.amount >= 0 ? "var(--sage-text)" : "var(--text-main)";
       var approveBtnHtml = (!isSplit && tx.status === "NEEDS_REVIEW")
-        ? ('<button type="button" class="btn btn-sage btn-sm btn-approve-tx" data-tx-id="' + escapeHtml(tx.id) + '" title="Confirm suggested GL &amp; save vendor rule">&#10003;</button>')
+        ? ('<button type="button" class="btn btn-sage btn-sm btn-approve-tx" data-tx-id="' + escapeHtml(tx.id) + '" title="Confirm suggested GL &amp; check for matching transactions">&#10003;</button>')
         : "";
 
       html += '<tr>' +
@@ -566,19 +726,17 @@
   }
 
   function applyVendorRuleSweep(fp, newGlCode, excludeTxId) {
-    if (!fp || fp.length < 3 || !Core.GL_MAP[newGlCode]) return;
-    Core.Store.addCustomRule(fp, newGlCode);
-    state.transactions.forEach(function (other) {
-      if (other.id !== excludeTxId && other.status === "NEEDS_REVIEW" && (!other.splits || other.splits.length === 0)) {
-        var otherCombined = (other.description + " | " + (other.originalDescription || "")).toLowerCase().replace(/\s+/g, " ");
-        var otherFp = Core.normalizeFingerprint(other.description, other.originalDescription);
-        if (Core.matchesVendorPattern(otherCombined, otherFp, fp)) {
-          other.glCode = newGlCode;
-          other.status = "MAPPED";
-          other.ruleSource = "Custom Rule";
-        }
-      }
+    var cleanFp = String(fp || "").toLowerCase().replace(/\s+/g, " ").trim();
+    if (!cleanFp || cleanFp.length < 3 || !Core.GL_MAP[newGlCode]) return 0;
+
+    Core.Store.addCustomRule(cleanFp, newGlCode);
+    var matches = findMatchingTransactions(cleanFp, newGlCode, excludeTxId);
+    matches.forEach(function (other) {
+      other.glCode = newGlCode;
+      other.status = "MAPPED";
+      other.ruleSource = "Custom Rule";
     });
+    return matches.length;
   }
 
   function handleInlineGlReassign(txId, newGlCode, splitIdx) {
@@ -593,12 +751,25 @@
 
     tx.glCode = newGlCode;
     tx.status = "MAPPED";
-    tx.ruleSource = "Manual / Rule";
+    tx.ruleSource = "Manual";
 
     var fp = Core.normalizeFingerprint(tx.description, tx.originalDescription);
-    var isGenericFee = /^(standing order fee|external payment fee|monthly account fee|cash deposit fee|notification fee|debit order fee|service fee)$/i.test(fp);
+    var isGenericFee = GENERIC_FEE_REGEX.test(String(tx.description || "").trim()) || GENERIC_FEE_REGEX.test(fp);
+
     if (fp && fp.length >= 3 && !isGenericFee && !tx.isManual) {
-      applyVendorRuleSweep(fp, newGlCode, tx.id);
+      var initialMatches = findMatchingTransactions(fp, newGlCode, tx.id);
+      var selMap = {};
+      initialMatches.forEach(function (m) {
+        selMap[m.id] = true;
+      });
+      pendingQbPrompt = {
+        sourceTxId: tx.id,
+        keyword: fp,
+        glCode: newGlCode,
+        selectedIds: selMap
+      };
+    } else {
+      pendingQbPrompt = null;
     }
 
     persistAndRefresh();
@@ -815,7 +986,7 @@
 
       if (rules.length === 0) {
         bodyEl.innerHTML = addBarHtml +
-          '<p style="color:var(--text-muted);">No custom vendor rules saved yet. Confirming or reassigning any GL code in the Audit tab automatically saves an invoice-agnostic rule.</p>';
+          '<p style="color:var(--text-muted);">No custom vendor rules saved yet. Confirming or reassigning any GL code in the Audit tab lets you select matching transactions and optionally save a permanent rule.</p>';
       } else {
         var htmlR = addBarHtml +
           '<table><thead><tr><th>Vendor Keyword Pattern</th><th>Mapped GL Account</th><th style="width:80px;">Action</th></tr></thead><tbody>';
@@ -862,6 +1033,34 @@
     }
   }
 
+  function applySelectedFromQbPrompt(shouldSaveRule) {
+    if (!pendingQbPrompt) return;
+    var kw = String(pendingQbPrompt.keyword || "").trim().toLowerCase();
+    var targetGl = pendingQbPrompt.glCode;
+    var matches = findMatchingTransactions(kw, targetGl, pendingQbPrompt.sourceTxId);
+
+    matches.forEach(function (m) {
+      if (pendingQbPrompt.selectedIds && pendingQbPrompt.selectedIds[m.id]) {
+        m.glCode = targetGl;
+        m.status = "MAPPED";
+        m.ruleSource = shouldSaveRule ? "Custom Rule" : "Batch Assign";
+      }
+    });
+
+    if (shouldSaveRule) {
+      if (kw.length < 3) {
+        alert("Please enter a vendor keyword of at least 3 characters to save a rule.");
+        return;
+      }
+      Core.Store.addCustomRule(kw, targetGl);
+      var srcTx = state.transactions.find(function (t) { return t.id === pendingQbPrompt.sourceTxId; });
+      if (srcTx) srcTx.ruleSource = "Custom Rule";
+    }
+
+    pendingQbPrompt = null;
+    persistAndRefresh();
+  }
+
   function initEvents() {
     /* Navigation Tabs */
     document.getElementById("mainNav").addEventListener("click", function (e) {
@@ -883,6 +1082,7 @@
         try {
           Core.Store.importFullBackupJson(ev.target.result);
           state = Core.Store.loadState();
+          pendingQbPrompt = null;
           refreshAll();
           alert("Backup restored successfully.");
         } catch (err) {
@@ -897,6 +1097,7 @@
       if (confirm("Clear all loaded statements, snapshots, and custom rules for this app?")) {
         Core.Store.resetAll();
         state = Core.Store.loadState();
+        pendingQbPrompt = null;
         refreshAll();
       }
     });
@@ -962,6 +1163,7 @@
       var all = Core.Store.loadSnapshots();
       if (!all[ym]) return;
       var snap = all[ym];
+      pendingQbPrompt = null;
       state.reportingMonth = snap.reportingMonth;
       state.fileName = snap.fileName;
       state.taxBasis = snap.taxBasis || state.taxBasis;
@@ -1035,6 +1237,57 @@
       }
     });
 
+    /* Tab 2: QuickBooks-Style Selective Prompt Banner Delegation */
+    var qbContainer = ensureQbPromptContainer();
+    if (qbContainer) {
+      qbContainer.addEventListener("input", function (e) {
+        if (e.target.id === "qbPromptKeywordInput" && pendingQbPrompt) {
+          pendingQbPrompt.keyword = e.target.value;
+          refreshQbDynamicZoneOnly();
+        }
+      });
+
+      qbContainer.addEventListener("change", function (e) {
+        if (e.target.classList.contains("qb-match-chk") && pendingQbPrompt) {
+          var mId = e.target.getAttribute("data-tx-id");
+          if (!pendingQbPrompt.selectedIds) pendingQbPrompt.selectedIds = {};
+          pendingQbPrompt.selectedIds[mId] = e.target.checked;
+          refreshQbDynamicZoneOnly();
+        }
+      });
+
+      qbContainer.addEventListener("click", function (e) {
+        if (!pendingQbPrompt) return;
+
+        if (e.target.id === "btnQbSelectAll") {
+          var allMatches = findMatchingTransactions(pendingQbPrompt.keyword, pendingQbPrompt.glCode, pendingQbPrompt.sourceTxId);
+          pendingQbPrompt.selectedIds = {};
+          allMatches.forEach(function (m) { pendingQbPrompt.selectedIds[m.id] = true; });
+          refreshQbDynamicZoneOnly();
+          return;
+        }
+        if (e.target.id === "btnQbSelectNone") {
+          var noneMatches = findMatchingTransactions(pendingQbPrompt.keyword, pendingQbPrompt.glCode, pendingQbPrompt.sourceTxId);
+          pendingQbPrompt.selectedIds = {};
+          noneMatches.forEach(function (m) { pendingQbPrompt.selectedIds[m.id] = false; });
+          refreshQbDynamicZoneOnly();
+          return;
+        }
+        if (e.target.id === "btnQbApplySelectedOnly") {
+          applySelectedFromQbPrompt(false);
+          return;
+        }
+        if (e.target.id === "btnQbApplyAndSaveRule") {
+          applySelectedFromQbPrompt(true);
+          return;
+        }
+        if (e.target.id === "btnQbJustOne") {
+          pendingQbPrompt = null;
+          renderQbPromptBanner();
+        }
+      });
+    }
+
     /* Tab 2: Audit Search, Filters & Inline Edits */
     document.getElementById("auditSearchInput").addEventListener("input", function () {
       renderAuditTable(getComputedPnL());
@@ -1062,12 +1315,13 @@
             tx.status = "MAPPED";
             tx.ruleSource = "Confirmed";
             var fp = Core.normalizeFingerprint(tx.description, tx.originalDescription);
-            var isGenericFee = /^(standing order fee|external payment fee|monthly account fee|cash deposit fee|notification fee|debit order fee|service fee)$/i.test(fp);
+            var isGenericFee = GENERIC_FEE_REGEX.test(String(tx.description || "").trim()) || GENERIC_FEE_REGEX.test(fp);
             if (fp && fp.length >= 3 && !isGenericFee && !tx.isManual) {
               applyVendorRuleSweep(fp, tx.glCode, tx.id);
             }
           }
         });
+        pendingQbPrompt = null;
         persistAndRefresh();
       }
     });
