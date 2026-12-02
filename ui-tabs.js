@@ -133,6 +133,24 @@
     ingestParsedResult(parsed);
   }
 
+  function reapplyRulesToUnmapped() {
+    var customRules = Core.Store.loadCustomRules();
+    var updatedCount = 0;
+    state.transactions.forEach(function (tx) {
+      if (tx.status === "NEEDS_REVIEW" && (!tx.splits || tx.splits.length === 0) && !tx.isManual) {
+        var res = Core.classifyTransaction(tx.description, tx.originalDescription, tx.amount, customRules);
+        if (res.status === "MAPPED") {
+          tx.glCode = res.glCode;
+          tx.status = "MAPPED";
+          tx.ruleSource = res.ruleSource;
+          updatedCount++;
+        }
+      }
+    });
+    persistAndRefresh();
+    return updatedCount;
+  }
+
   /* ========================================================================
      3. TAB 0: DASHBOARD & EXECUTIVE KPI CARDS
      ======================================================================== */
@@ -521,7 +539,7 @@
 
       var amtColor = tx.amount >= 0 ? "var(--sage-text)" : "var(--text-main)";
       var approveBtnHtml = (!isSplit && tx.status === "NEEDS_REVIEW")
-        ? ('<button type="button" class="btn btn-sage btn-sm btn-approve-tx" data-tx-id="' + escapeHtml(tx.id) + '" title="Confirm suggested GL &amp; save rule">&#10003;</button>')
+        ? ('<button type="button" class="btn btn-sage btn-sm btn-approve-tx" data-tx-id="' + escapeHtml(tx.id) + '" title="Confirm suggested GL &amp; save vendor rule">&#10003;</button>')
         : "";
 
       html += '<tr>' +
@@ -547,6 +565,22 @@
     document.getElementById("auditTableContainer").innerHTML = html;
   }
 
+  function applyVendorRuleSweep(fp, newGlCode, excludeTxId) {
+    if (!fp || fp.length < 3 || !Core.GL_MAP[newGlCode]) return;
+    Core.Store.addCustomRule(fp, newGlCode);
+    state.transactions.forEach(function (other) {
+      if (other.id !== excludeTxId && other.status === "NEEDS_REVIEW" && (!other.splits || other.splits.length === 0)) {
+        var otherCombined = (other.description + " | " + (other.originalDescription || "")).toLowerCase().replace(/\s+/g, " ");
+        var otherFp = Core.normalizeFingerprint(other.description, other.originalDescription);
+        if (Core.matchesVendorPattern(otherCombined, otherFp, fp)) {
+          other.glCode = newGlCode;
+          other.status = "MAPPED";
+          other.ruleSource = "Custom Rule";
+        }
+      }
+    });
+  }
+
   function handleInlineGlReassign(txId, newGlCode, splitIdx) {
     var tx = state.transactions.find(function (t) { return t.id === txId; });
     if (!tx || !Core.GL_MAP[newGlCode]) return;
@@ -562,19 +596,9 @@
     tx.ruleSource = "Manual / Rule";
 
     var fp = Core.normalizeFingerprint(tx.description, tx.originalDescription);
-    var isGenericFee = /^(standing order fee|external payment fee|monthly account fee|cash deposit fee)$/i.test(fp);
+    var isGenericFee = /^(standing order fee|external payment fee|monthly account fee|cash deposit fee|notification fee|debit order fee|service fee)$/i.test(fp);
     if (fp && fp.length >= 3 && !isGenericFee && !tx.isManual) {
-      Core.Store.addCustomRule(fp, newGlCode);
-      state.transactions.forEach(function (other) {
-        if (other.id !== tx.id && other.status === "NEEDS_REVIEW" && (!other.splits || other.splits.length === 0)) {
-          var otherCombined = (other.description + " | " + (other.originalDescription || "")).toLowerCase();
-          if (otherCombined.indexOf(fp) !== -1) {
-            other.glCode = newGlCode;
-            other.status = "MAPPED";
-            other.ruleSource = "Custom Rule";
-          }
-        }
-      });
+      applyVendorRuleSweep(fp, newGlCode, tx.id);
     }
 
     persistAndRefresh();
@@ -776,10 +800,25 @@
     } else {
       titleEl.textContent = "Saved Custom Vendor Auto-Mapping Rules";
       var rules = Core.Store.loadCustomRules();
+      var addBarHtml =
+        '<div class="control-box" style="margin-bottom:8px;">' +
+          '<div class="inline-row" style="justify-content:space-between;">' +
+            '<span class="control-label">Add Custom Vendor Keyword (Ignores Invoice Numbers)</span>' +
+            '<button type="button" class="btn btn-sage btn-sm" id="btnReapplyRulesNow">Re-Apply Rules to Unmapped</button>' +
+          '</div>' +
+          '<div class="inline-row">' +
+            '<input type="text" id="newRulePatternInput" placeholder="e.g. boland cold storage" style="flex:1; min-width:170px;" />' +
+            '<select id="newRuleGlSelect" style="flex:1.2; min-width:200px;">' + buildGlSelectOptions("5010") + '</select>' +
+            '<button type="button" class="btn btn-primary btn-sm" id="btnAddManualRule">+ Add Rule</button>' +
+          '</div>' +
+        '</div>';
+
       if (rules.length === 0) {
-        bodyEl.innerHTML = '<p style="color:var(--text-muted);">No custom vendor rules saved yet. Confirming or reassigning any GL code in the Audit tab automatically creates a rule.</p>';
+        bodyEl.innerHTML = addBarHtml +
+          '<p style="color:var(--text-muted);">No custom vendor rules saved yet. Confirming or reassigning any GL code in the Audit tab automatically saves an invoice-agnostic rule.</p>';
       } else {
-        var htmlR = '<table><thead><tr><th>Bank Fingerprint Pattern</th><th>Mapped GL Account</th><th style="width:80px;">Action</th></tr></thead><tbody>';
+        var htmlR = addBarHtml +
+          '<table><thead><tr><th>Vendor Keyword Pattern</th><th>Mapped GL Account</th><th style="width:80px;">Action</th></tr></thead><tbody>';
         rules.forEach(function (r, idx) {
           var acc = Core.GL_MAP[r.glCode];
           htmlR += '<tr><td><code>' + escapeHtml(r.pattern) + '</code></td>' +
@@ -1023,9 +1062,9 @@
             tx.status = "MAPPED";
             tx.ruleSource = "Confirmed";
             var fp = Core.normalizeFingerprint(tx.description, tx.originalDescription);
-            var isGenericFee = /^(standing order fee|external payment fee|monthly account fee|cash deposit fee)$/i.test(fp);
+            var isGenericFee = /^(standing order fee|external payment fee|monthly account fee|cash deposit fee|notification fee|debit order fee|service fee)$/i.test(fp);
             if (fp && fp.length >= 3 && !isGenericFee && !tx.isManual) {
-              Core.Store.addCustomRule(fp, tx.glCode);
+              applyVendorRuleSweep(fp, tx.glCode, tx.id);
             }
           }
         });
@@ -1227,6 +1266,26 @@
       openRulesManagerModal("TEMPLATES");
     });
     document.getElementById("rulesModalBody").addEventListener("click", function (e) {
+      if (e.target.id === "btnAddManualRule") {
+        var patInp = document.getElementById("newRulePatternInput");
+        var glSel = document.getElementById("newRuleGlSelect");
+        var rawPat = (patInp.value || "").trim().toLowerCase();
+        var glCode = glSel.value;
+        if (rawPat.length < 3) {
+          alert("Please enter a vendor keyword of at least 3 characters.");
+          return;
+        }
+        applyVendorRuleSweep(rawPat, glCode, "");
+        persistAndRefresh();
+        openRulesManagerModal("RULES");
+        return;
+      }
+      if (e.target.id === "btnReapplyRulesNow") {
+        var count = reapplyRulesToUnmapped();
+        openRulesManagerModal("RULES");
+        alert("Re-applied saved rules: " + count + " unmapped transaction(s) automatically categorized.");
+        return;
+      }
       if (e.target.classList.contains("btn-del-rule")) {
         var idxR = parseInt(e.target.getAttribute("data-idx"), 10);
         var rules = Core.Store.loadCustomRules();
