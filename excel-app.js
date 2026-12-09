@@ -1,765 +1,1417 @@
-/* ==========================================================================
-   SABINO CANYON SPUR — 2026 BANK STATEMENT P&L MAPPER
-   Stage 5: excel-app.js (Styled .XLSX Workbook Exports & Offline SW)
-   ========================================================================== */
+// ============================================================================
+// 9. PILOT 7% BASE RENT HOOK, CATEGORIZED DROPDOWNS & SPUR PEGASUS EXPORTS
+// ============================================================================
+(function installPilotBaseRentHook() {
+  if (window.__sabinoPilotBaseRentHooked) return;
+  window.__sabinoPilotBaseRentHooked = true;
 
-(function (window) {
-  "use strict";
+  function applyPilotBaseRent(fin, rep) {
+    if (!fin) return fin;
+    const isPilotRentActive = Boolean(
+      fin.pilotActive &&
+      rep &&
+      rep.pilotMode &&
+      Math.abs(Number(fin.pilotTurnover || 0)) >= 0.005
+    );
 
-  var Core = window.SabinoCore;
-  if (!Core) {
-    console.error("SabinoCore must be loaded before excel-app.js");
+    if (!isPilotRentActive) {
+      fin.pilotBaseRent = 0;
+      return fin;
+    }
+
+    const pilotBaseRent = Number((fin.pilotTurnover * 0.07).toFixed(2));
+    fin.pilotBaseRent = pilotBaseRent;
+    fin.accTotals["8010"] = pilotBaseRent;
+    fin.accCounts["8010"] = (fin.accCounts["8010"] || 0) + 1;
+    fin.totalOccupancy = Number((fin.totalOccupancy + pilotBaseRent).toFixed(2));
+    fin.ebitda = Number((fin.controllableProfit - fin.totalOccupancy).toFixed(2));
+    fin.netProfitBeforeTax = Number((fin.ebitda - fin.totalBelow).toFixed(2));
+    return fin;
+  }
+
+  if (typeof window.isItemSuppressedByPilot === "function") {
+    const origSuppressed = window.isItemSuppressedByPilot;
+    window.isItemSuppressedByPilot = function(rep, item) {
+      if (origSuppressed(rep, item)) return true;
+      if (
+        rep &&
+        rep.pilotMode &&
+        Math.abs(Number(rep.pilotTurnoverExVat || 0)) >= 0.005 &&
+        item &&
+        item.code === "8010"
+      ) {
+        return true;
+      }
+      return false;
+    };
+  }
+
+  if (typeof window.computeFinancialsForReport === "function") {
+    const origComputeForRep = window.computeFinancialsForReport;
+    window.computeFinancialsForReport = function(rep) {
+      const fin = origComputeForRep.apply(this, arguments);
+      return applyPilotBaseRent(fin, rep);
+    };
+  }
+
+  if (typeof window.computeFinancials === "function") {
+    const origCompute = window.computeFinancials;
+    window.computeFinancials = function() {
+      const fin = origCompute.apply(this, arguments);
+      return applyPilotBaseRent(fin, typeof activeReport !== "undefined" ? activeReport : null);
+    };
+  }
+})();
+
+function formatGlGroupLabel(rawLabel) {
+  const cleaned = String(rawLabel || "").replace(/^\d+\.\s*/, "").trim();
+  const map = {
+    "REVENUE (4000–4999)": "Revenue (4000–4999)",
+    "COST OF SALES / COGS (5000–5999)": "Cost of Sales / COGS (5000–5999)",
+    "LABOUR & PEOPLE COSTS (6000–6999)": "Labour & People Costs (6000–6999)",
+    "CONTROLLABLE OPERATING EXPENSES (7000–7999)": "Controllable Operating Expenses (7000–7999)",
+    "OCCUPANCY & FIXED OVERHEADS (8000–8499)": "Occupancy & Fixed Overheads (8000–8499)",
+    "NON-OPERATING & FINANCE COSTS (8500–8999)": "Non-Operating & Finance Costs (8500–8999)",
+    "BALANCE SHEET & EXCLUDED ITEMS (NON-P&L)": "Balance Sheet & Excluded Items (Non-P&L)"
+  };
+  return map[cleaned.toUpperCase()] || cleaned;
+}
+
+function categorizeGlSelect(sel) {
+  if (!sel || sel.tagName !== "SELECT" || sel.dataset.glGrouped === "1") return;
+  if (sel.querySelector("optgroup")) {
+    sel.dataset.glGrouped = "1";
+    return;
+  }
+  if (typeof COA === "undefined" || typeof ACCOUNT_MAP === "undefined") return;
+
+  const opts = Array.from(sel.options);
+  if (opts.length < 4) return;
+
+  let glMatchCount = 0;
+  for (let i = 0; i < opts.length; i++) {
+    if (opts[i].value && ACCOUNT_MAP[opts[i].value]) glMatchCount++;
+  }
+  if (glMatchCount < 4) return;
+
+  const currentVal = sel.value;
+  const optMap = new Map();
+  const leadingPlaceholders = [];
+
+  opts.forEach(opt => {
+    if (!opt.value) {
+      leadingPlaceholders.push(opt);
+    } else {
+      optMap.set(opt.value, opt);
+    }
+  });
+
+  const frag = document.createDocumentFragment();
+  leadingPlaceholders.forEach(opt => frag.appendChild(opt));
+
+  let currentGroup = null;
+  COA.forEach(row => {
+    if (row.type === "HEADER") {
+      if (currentGroup && currentGroup.children.length > 0) {
+        frag.appendChild(currentGroup);
+      }
+      currentGroup = document.createElement("optgroup");
+      currentGroup.label = formatGlGroupLabel(row.label);
+    } else if (row.code && optMap.has(row.code)) {
+      if (!currentGroup) {
+        currentGroup = document.createElement("optgroup");
+        currentGroup.label = "General Ledger Accounts";
+      }
+      currentGroup.appendChild(optMap.get(row.code));
+      optMap.delete(row.code);
+    }
+  });
+
+  if (currentGroup && currentGroup.children.length > 0) {
+    frag.appendChild(currentGroup);
+  }
+
+  if (optMap.size > 0) {
+    const extraGroup = document.createElement("optgroup");
+    extraGroup.label = "Balance Sheet & Excluded Items (Non-P&L)";
+    optMap.forEach(opt => extraGroup.appendChild(opt));
+    frag.appendChild(extraGroup);
+  }
+
+  sel.innerHTML = "";
+  sel.appendChild(frag);
+  sel.value = currentVal;
+  sel.dataset.glGrouped = "1";
+}
+
+function categorizeAllGlDropdowns(root) {
+  const scope = root && root.querySelectorAll ? root : document;
+  scope.querySelectorAll("select").forEach(categorizeGlSelect);
+}
+
+function isNonPnlSectionRow(row) {
+  if (!row) return false;
+  if (row.sec === "BS" || row.type === "CASH" || row.key === "NET_CASH") return true;
+  if (row.code === "EXCLUDE" || (row.code && row.code.startsWith("BS-"))) return true;
+  if (row.type === "HEADER" && /BALANCE SHEET|EXCLUDED ITEMS/i.test(row.label || "")) return true;
+  return false;
+}
+
+function formatFullMonthYear(ym) {
+  if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return ym || "";
+  const [yyyy, mm] = ym.split("-");
+  const months = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+  const idx = Number(mm) - 1;
+  return months[idx] ? `${months[idx]} ${yyyy}` : ym;
+}
+
+function stripCategoryCodeRange(label) {
+  return String(label || "").replace(/\s*\(\d{4}\s*[–-]\s*\d{4}\)\s*$/g, "").trim();
+}
+
+// Spur Pegasus OOXML Cell Styles for Excel (.XLSX)
+const PEGASUS_XLSX_STYLES = {
+  title: {
+    fill: { patternType: "solid", fgColor: { rgb: "1B365D" } },
+    font: { name: "Calibri", sz: 13, bold: true, color: { rgb: "FFFFFF" } },
+    alignment: { horizontal: "left", vertical: "center" }
+  },
+  subtitle: {
+    fill: { patternType: "solid", fgColor: { rgb: "FDF6EC" } },
+    font: { name: "Calibri", sz: 10, italic: true, color: { rgb: "1B365D" } },
+    alignment: { horizontal: "left", vertical: "center" },
+    border: { bottom: { style: "medium", color: { rgb: "E08A1E" } } }
+  },
+  thLeft: {
+    fill: { patternType: "solid", fgColor: { rgb: "C8102E" } },
+    font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "FFFFFF" } },
+    alignment: { horizontal: "left", vertical: "center" },
+    border: { bottom: { style: "medium", color: { rgb: "E08A1E" } } }
+  },
+  thRight: {
+    fill: { patternType: "solid", fgColor: { rgb: "C8102E" } },
+    font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "FFFFFF" } },
+    alignment: { horizontal: "right", vertical: "center" },
+    border: { bottom: { style: "medium", color: { rgb: "E08A1E" } } }
+  },
+  thCenter: {
+    fill: { patternType: "solid", fgColor: { rgb: "C8102E" } },
+    font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "FFFFFF" } },
+    alignment: { horizontal: "center", vertical: "center" },
+    border: { bottom: { style: "medium", color: { rgb: "E08A1E" } } }
+  },
+  secHeader: {
+    fill: { patternType: "solid", fgColor: { rgb: "1B365D" } },
+    font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "FFFFFF" } },
+    alignment: { horizontal: "left", vertical: "center" },
+    border: {
+      top: { style: "thin", color: { rgb: "1B365D" } },
+      bottom: { style: "thin", color: { rgb: "E08A1E" } }
+    }
+  },
+  rowEvenLeft: {
+    fill: { patternType: "solid", fgColor: { rgb: "FFFFFF" } },
+    font: { name: "Calibri", sz: 10, color: { rgb: "1E293B" } },
+    alignment: { horizontal: "left", vertical: "center" },
+    border: { bottom: { style: "thin", color: { rgb: "E2E8F0" } } }
+  },
+  rowEvenRight: {
+    fill: { patternType: "solid", fgColor: { rgb: "FFFFFF" } },
+    font: { name: "Calibri", sz: 10, color: { rgb: "1E293B" } },
+    alignment: { horizontal: "right", vertical: "center" },
+    border: { bottom: { style: "thin", color: { rgb: "E2E8F0" } } }
+  },
+  rowEvenCenter: {
+    fill: { patternType: "solid", fgColor: { rgb: "FFFFFF" } },
+    font: { name: "Calibri", sz: 10, color: { rgb: "475569" } },
+    alignment: { horizontal: "center", vertical: "center" },
+    border: { bottom: { style: "thin", color: { rgb: "E2E8F0" } } }
+  },
+  rowOddLeft: {
+    fill: { patternType: "solid", fgColor: { rgb: "F8FAFC" } },
+    font: { name: "Calibri", sz: 10, color: { rgb: "1E293B" } },
+    alignment: { horizontal: "left", vertical: "center" },
+    border: { bottom: { style: "thin", color: { rgb: "E2E8F0" } } }
+  },
+  rowOddRight: {
+    fill: { patternType: "solid", fgColor: { rgb: "F8FAFC" } },
+    font: { name: "Calibri", sz: 10, color: { rgb: "1E293B" } },
+    alignment: { horizontal: "right", vertical: "center" },
+    border: { bottom: { style: "thin", color: { rgb: "E2E8F0" } } }
+  },
+  rowOddCenter: {
+    fill: { patternType: "solid", fgColor: { rgb: "F8FAFC" } },
+    font: { name: "Calibri", sz: 10, color: { rgb: "475569" } },
+    alignment: { horizontal: "center", vertical: "center" },
+    border: { bottom: { style: "thin", color: { rgb: "E2E8F0" } } }
+  },
+  subtotalLeft: {
+    fill: { patternType: "solid", fgColor: { rgb: "E6ECF5" } },
+    font: { name: "Calibri", sz: 10, bold: true, color: { rgb: "1B365D" } },
+    alignment: { horizontal: "left", vertical: "center" },
+    border: {
+      top: { style: "thin", color: { rgb: "94A3B8" } },
+      bottom: { style: "thin", color: { rgb: "1B365D" } }
+    }
+  },
+  subtotalRight: {
+    fill: { patternType: "solid", fgColor: { rgb: "E6ECF5" } },
+    font: { name: "Calibri", sz: 10, bold: true, color: { rgb: "1B365D" } },
+    alignment: { horizontal: "right", vertical: "center" },
+    border: {
+      top: { style: "thin", color: { rgb: "94A3B8" } },
+      bottom: { style: "thin", color: { rgb: "1B365D" } }
+    }
+  },
+  kpiLeft: {
+    fill: { patternType: "solid", fgColor: { rgb: "FEF3C7" } },
+    font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "78350F" } },
+    alignment: { horizontal: "left", vertical: "center" },
+    border: {
+      top: { style: "thin", color: { rgb: "E08A1E" } },
+      bottom: { style: "medium", color: { rgb: "E08A1E" } }
+    }
+  },
+  kpiRight: {
+    fill: { patternType: "solid", fgColor: { rgb: "FEF3C7" } },
+    font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "78350F" } },
+    alignment: { horizontal: "right", vertical: "center" },
+    border: {
+      top: { style: "thin", color: { rgb: "E08A1E" } },
+      bottom: { style: "medium", color: { rgb: "E08A1E" } }
+    }
+  },
+  finalLeft: {
+    fill: { patternType: "solid", fgColor: { rgb: "C8102E" } },
+    font: { name: "Calibri", sz: 11, bold: true, color: { rgb: "FFFFFF" } },
+    alignment: { horizontal: "left", vertical: "center" },
+    border: {
+      top: { style: "medium", color: { rgb: "1B365D" } },
+      bottom: { style: "double", color: { rgb: "1B365D" } }
+    }
+  },
+  finalRight: {
+    fill: { patternType: "solid", fgColor: { rgb: "C8102E" } },
+    font: { name: "Calibri", sz: 11, bold: true, color: { rgb: "FFFFFF" } },
+    alignment: { horizontal: "right", vertical: "center" },
+    border: {
+      top: { style: "medium", color: { rgb: "1B365D" } },
+      bottom: { style: "double", color: { rgb: "1B365D" } }
+    }
+  },
+  statusOk: {
+    fill: { patternType: "solid", fgColor: { rgb: "DCFCE7" } },
+    font: { name: "Calibri", sz: 9.5, bold: true, color: { rgb: "166534" } },
+    alignment: { horizontal: "left", vertical: "center" },
+    border: { bottom: { style: "thin", color: { rgb: "E2E8F0" } } }
+  },
+  statusWarn: {
+    fill: { patternType: "solid", fgColor: { rgb: "FEF3C7" } },
+    font: { name: "Calibri", sz: 9.5, bold: true, color: { rgb: "92400E" } },
+    alignment: { horizontal: "left", vertical: "center" },
+    border: { bottom: { style: "thin", color: { rgb: "E2E8F0" } } }
+  },
+  statusExcl: {
+    fill: { patternType: "solid", fgColor: { rgb: "F1F5F9" } },
+    font: { name: "Calibri", sz: 9.5, italic: true, color: { rgb: "64748B" } },
+    alignment: { horizontal: "left", vertical: "center" },
+    border: { bottom: { style: "thin", color: { rgb: "E2E8F0" } } }
+  }
+};
+
+function styleRangeRow(ws, r, colLetters, styleObj) {
+  colLetters.forEach(col => {
+    const addr = `${col}${r}`;
+    if (!ws[addr]) ws[addr] = { t: "s", v: "" };
+    ws[addr].s = styleObj;
+  });
+}
+
+function buildExportAuditRows(fin) {
+  const rows = [];
+  activeReport.items.forEach(item => {
+    const suppressed = typeof isItemSuppressedByPilot === "function" && isItemSuppressedByPilot(activeReport, item);
+    const effCode = suppressed ? "EXCLUDE" : item.code;
+    const acc = ACCOUNT_MAP[effCode];
+    const effAmt = (!suppressed && fin.vatMode === "EXCL" && acc && acc.vatable)
+      ? Number((item.amount / 1.15).toFixed(2))
+      : item.amount;
+
+    const isRentSuppressed = suppressed && item.code === "8010";
+    const statusText = isRentSuppressed
+      ? "Excluded – Replaced by Pilot 7% Base Rent"
+      : (suppressed ? "Excluded – Replaced by Pilot POS" : item._status);
+    const noteText = isRentSuppressed
+      ? `Replaced by Pilot 7% Base Rent (7.0% of Turnover Excl. VAT) — ${item.note}`
+      : (suppressed
+        ? `Replaced by Pilot POS ${item.origSection === "Income" ? "Turnover (Excl. VAT)" : "Cost of Sales (Excl. VAT)"} — ${item.note}`
+        : item.note);
+
+    rows.push({
+      id: item.id,
+      origSection: item.origSection,
+      csvRow: item.csvRow,
+      vendor: item.vendor,
+      amount: effAmt,
+      code: effCode,
+      accName: acc ? acc.name : "UNMAPPED",
+      accGroup: acc ? acc.group : "CHECK",
+      status: statusText,
+      note: noteText
+    });
+  });
+
+  if (fin.pilotActive) {
+    const accRev = ACCOUNT_MAP["4010"];
+    const accCogs = ACCOUNT_MAP["5010"];
+    rows.push({
+      id: "PILOT-REV",
+      origSection: "Pilot POS",
+      csvRow: "PILOT",
+      vendor: "Pilot POS Turnover (Excl. VAT)",
+      amount: Number(fin.pilotTurnover.toFixed(2)),
+      code: "4010",
+      accName: accRev ? accRev.name : "Food & Beverage Sales (POS)",
+      accGroup: accRev ? accRev.group : "Revenue",
+      status: "Pilot POS Override (Excl. VAT)",
+      note: "Authoritative Pilot POS Turnover Excl. VAT (replaces cashbook Income rows)"
+    });
+    rows.push({
+      id: "PILOT-COGS",
+      origSection: "Pilot POS",
+      csvRow: "PILOT",
+      vendor: "Pilot POS Cost of Sales (Excl. VAT)",
+      amount: Number(fin.pilotCogs.toFixed(2)),
+      code: "5010",
+      accName: accCogs ? accCogs.name : "Cost of Sales - Food (Proteins, Dry & Groceries)",
+      accGroup: accCogs ? accCogs.group : "COGS",
+      status: "Pilot POS Override (Excl. VAT)",
+      note: "Authoritative Pilot POS Cost of Sales Excl. VAT (replaces cashbook COGS rows)"
+    });
+
+    if (fin.pilotBaseRent > 0) {
+      const accRent = ACCOUNT_MAP["8010"];
+      rows.push({
+        id: "PILOT-RENT",
+        origSection: "Pilot POS",
+        csvRow: "PILOT",
+        vendor: "Pilot Base Rent (7% of Turnover Excl. VAT)",
+        amount: Number(fin.pilotBaseRent.toFixed(2)),
+        code: "8010",
+        accName: accRent ? accRent.name : "Base Store Rental",
+        accGroup: accRent ? accRent.group : "Occupancy",
+        status: "Auto-Calculated (7% of Turnover Excl. VAT)",
+        note: `Automatically calculated at 7.0% of Pilot Turnover Excl. VAT (${fmtZar(fin.pilotTurnover)})`
+      });
+    }
+  }
+
+  return rows;
+}
+
+function exportThreeTabWorkbook() {
+  const fin = computeFinancials();
+  if (!fin) return;
+
+  if (typeof XLSX === "undefined") {
+    showToast("Offline fallback: Downloading CSV summary...");
+    exportOfflineCsv(fin);
     return;
   }
 
-  /* ========================================================================
-     1. PASTEL MALE EXCEL STYLING DEFINITIONS (XLSX-JS-STYLE)
-     ======================================================================== */
-  var ZAR_FORMAT = '"R "#,##0.00;-"R "#,##0.00;"R "0.00';
-  var PCT_FORMAT = '0.0%';
+  const wb = XLSX.utils.book_new();
+  const exportAuditRows = buildExportAuditRows(fin);
+  const auditCount = exportAuditRows.length;
+  const audStart = 5;
+  const audEnd = audStart + auditCount - 1;
+  const periodFull = formatFullMonthYear(activeReport.period);
+  const generatedDate = new Date().toLocaleDateString("en-ZA", { year: "numeric", month: "short", day: "numeric" });
 
-  var STYLES = {
-    title: {
-      font: { name: "Calibri", sz: 15, bold: true, color: { rgb: "2B3D4D" } },
-      alignment: { vertical: "center", horizontal: "left" }
-    },
-    subline: {
-      font: { name: "Calibri", sz: 10, italic: true, color: { rgb: "5A6B7C" } },
-      alignment: { vertical: "center", horizontal: "left" }
-    },
-    tableHeader: {
-      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "FFFFFF" } },
-      fill: { fgColor: { rgb: "3B5266" } },
-      alignment: { vertical: "center", horizontal: "left", wrapText: true },
-      border: {
-        top: { style: "thin", color: { rgb: "2B3D4D" } },
-        bottom: { style: "thin", color: { rgb: "2B3D4D" } }
-      }
-    },
-    tableHeaderNum: {
-      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "FFFFFF" } },
-      fill: { fgColor: { rgb: "3B5266" } },
-      alignment: { vertical: "center", horizontal: "right", wrapText: true },
-      border: {
-        top: { style: "thin", color: { rgb: "2B3D4D" } },
-        bottom: { style: "thin", color: { rgb: "2B3D4D" } }
-      }
-    },
-    tableHeaderDarkNum: {
-      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "FFFFFF" } },
-      fill: { fgColor: { rgb: "2B3D4D" } },
-      alignment: { vertical: "center", horizontal: "right", wrapText: true },
-      border: {
-        top: { style: "thin", color: { rgb: "2B3D4D" } },
-        bottom: { style: "thin", color: { rgb: "2B3D4D" } }
-      }
-    },
-    catHeader: {
-      font: { name: "Calibri", sz: 10, bold: true, color: { rgb: "2B3D4D" } },
-      fill: { fgColor: { rgb: "DCE5EE" } },
-      alignment: { vertical: "center", horizontal: "left" },
-      border: {
-        top: { style: "thin", color: { rgb: "BFCDE0" } },
-        bottom: { style: "thin", color: { rgb: "BFCDE0" } }
-      }
-    },
-    dataText: {
-      font: { name: "Calibri", sz: 10, color: { rgb: "1E293B" } },
-      alignment: { vertical: "center", horizontal: "left" },
-      border: { bottom: { style: "thin", color: { rgb: "E6ECF2" } } }
-    },
-    dataCode: {
-      font: { name: "Calibri", sz: 10, bold: true, color: { rgb: "3B5266" } },
-      alignment: { vertical: "center", horizontal: "left" },
-      border: { bottom: { style: "thin", color: { rgb: "E6ECF2" } } }
-    },
-    dataNum: {
-      font: { name: "Calibri", sz: 10, color: { rgb: "1E293B" } },
-      numFmt: ZAR_FORMAT,
-      alignment: { vertical: "center", horizontal: "right" },
-      border: { bottom: { style: "thin", color: { rgb: "E6ECF2" } } }
-    },
-    dataPct: {
-      font: { name: "Calibri", sz: 10, color: { rgb: "5A6B7C" } },
-      numFmt: PCT_FORMAT,
-      alignment: { vertical: "center", horizontal: "right" },
-      border: { bottom: { style: "thin", color: { rgb: "E6ECF2" } } }
-    },
-    subtotalText: {
-      font: { name: "Calibri", sz: 10, bold: true, color: { rgb: "3B5266" } },
-      fill: { fgColor: { rgb: "EAF0F6" } },
-      alignment: { vertical: "center", horizontal: "left" },
-      border: {
-        top: { style: "thin", color: { rgb: "BFCDE0" } },
-        bottom: { style: "thin", color: { rgb: "BFCDE0" } }
-      }
-    },
-    subtotalNum: {
-      font: { name: "Calibri", sz: 10, bold: true, color: { rgb: "3B5266" } },
-      fill: { fgColor: { rgb: "EAF0F6" } },
-      numFmt: ZAR_FORMAT,
-      alignment: { vertical: "center", horizontal: "right" },
-      border: {
-        top: { style: "thin", color: { rgb: "BFCDE0" } },
-        bottom: { style: "thin", color: { rgb: "BFCDE0" } }
-      }
-    },
-    subtotalPct: {
-      font: { name: "Calibri", sz: 10, bold: true, color: { rgb: "3B5266" } },
-      fill: { fgColor: { rgb: "EAF0F6" } },
-      numFmt: PCT_FORMAT,
-      alignment: { vertical: "center", horizontal: "right" },
-      border: {
-        top: { style: "thin", color: { rgb: "BFCDE0" } },
-        bottom: { style: "thin", color: { rgb: "BFCDE0" } }
-      }
-    },
-    kpiText: {
-      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "234E36" } },
-      fill: { fgColor: { rgb: "DDECE3" } },
-      alignment: { vertical: "center", horizontal: "left" },
-      border: {
-        top: { style: "medium", color: { rgb: "9EC4AE" } },
-        bottom: { style: "medium", color: { rgb: "9EC4AE" } }
-      }
-    },
-    kpiNum: {
-      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "234E36" } },
-      fill: { fgColor: { rgb: "DDECE3" } },
-      numFmt: ZAR_FORMAT,
-      alignment: { vertical: "center", horizontal: "right" },
-      border: {
-        top: { style: "medium", color: { rgb: "9EC4AE" } },
-        bottom: { style: "medium", color: { rgb: "9EC4AE" } }
-      }
-    },
-    kpiPct: {
-      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "234E36" } },
-      fill: { fgColor: { rgb: "DDECE3" } },
-      numFmt: PCT_FORMAT,
-      alignment: { vertical: "center", horizontal: "right" },
-      border: {
-        top: { style: "medium", color: { rgb: "9EC4AE" } },
-        bottom: { style: "medium", color: { rgb: "9EC4AE" } }
-      }
-    },
-    ownerText: {
-      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "33383F" } },
-      fill: { fgColor: { rgb: "EFECE6" } },
-      alignment: { vertical: "center", horizontal: "left" },
-      border: {
-        top: { style: "medium", color: { rgb: "C9C1B4" } },
-        bottom: { style: "medium", color: { rgb: "C9C1B4" } }
-      }
-    },
-    ownerNum: {
-      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "33383F" } },
-      fill: { fgColor: { rgb: "EFECE6" } },
-      numFmt: ZAR_FORMAT,
-      alignment: { vertical: "center", horizontal: "right" },
-      border: {
-        top: { style: "medium", color: { rgb: "C9C1B4" } },
-        bottom: { style: "medium", color: { rgb: "C9C1B4" } }
-      }
-    },
-    ownerPct: {
-      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "33383F" } },
-      fill: { fgColor: { rgb: "EFECE6" } },
-      numFmt: PCT_FORMAT,
-      alignment: { vertical: "center", horizontal: "right" },
-      border: {
-        top: { style: "medium", color: { rgb: "C9C1B4" } },
-        bottom: { style: "medium", color: { rgb: "C9C1B4" } }
-      }
-    },
-    tdkText: {
-      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "29485C" } },
-      fill: { fgColor: { rgb: "E1ECF2" } },
-      alignment: { vertical: "center", horizontal: "left" },
-      border: {
-        top: { style: "medium", color: { rgb: "B6CCD9" } },
-        bottom: { style: "medium", color: { rgb: "B6CCD9" } }
-      }
-    },
-    tdkNum: {
-      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "29485C" } },
-      fill: { fgColor: { rgb: "E1ECF2" } },
-      numFmt: ZAR_FORMAT,
-      alignment: { vertical: "center", horizontal: "right" },
-      border: {
-        top: { style: "medium", color: { rgb: "B6CCD9" } },
-        bottom: { style: "medium", color: { rgb: "B6CCD9" } }
-      }
-    },
-    tdkPct: {
-      font: { name: "Calibri", sz: 10.5, bold: true, color: { rgb: "29485C" } },
-      fill: { fgColor: { rgb: "E1ECF2" } },
-      numFmt: PCT_FORMAT,
-      alignment: { vertical: "center", horizontal: "right" },
-      border: {
-        top: { style: "medium", color: { rgb: "B6CCD9" } },
-        bottom: { style: "medium", color: { rgb: "B6CCD9" } }
-      }
-    },
-    reconText: {
-      font: { name: "Calibri", sz: 10, bold: true, color: { rgb: "334155" } },
-      fill: { fgColor: { rgb: "ECEFF3" } },
-      alignment: { vertical: "center", horizontal: "left" },
-      border: {
-        top: { style: "thin", color: { rgb: "CBD5E1" } },
-        bottom: { style: "double", color: { rgb: "94A3B8" } }
-      }
-    },
-    reconNum: {
-      font: { name: "Calibri", sz: 10, bold: true, color: { rgb: "334155" } },
-      fill: { fgColor: { rgb: "ECEFF3" } },
-      numFmt: ZAR_FORMAT,
-      alignment: { vertical: "center", horizontal: "right" },
-      border: {
-        top: { style: "thin", color: { rgb: "CBD5E1" } },
-        bottom: { style: "double", color: { rgb: "94A3B8" } }
-      }
+  // Exclude Section 7 (Balance Sheet & Excluded Items) and R 0.00 GL accounts from downloaded P&L
+  const activePnlRows = COA.filter(item => {
+    if (isNonPnlSectionRow(item)) return false;
+    if (!item.code) return true;
+    if (fin.pilotActive && (item.sec === "REV" || item.sec === "COGS") && item.code !== "4010" && item.code !== "5010") {
+      return false;
     }
-  };
+    const amt = fin.accTotals[item.code] || 0;
+    const cnt = fin.accCounts[item.code] || 0;
+    return Math.abs(amt) >= 0.005 || cnt > 0;
+  });
 
-  function colLetter(zeroIdx) {
-    var s = "";
-    var n = zeroIdx + 1;
-    while (n > 0) {
-      var mod = (n - 1) % 26;
-      s = String.fromCharCode(65 + mod) + s;
-      n = Math.floor((n - mod) / 26);
+  // ==========================================================================
+  // TAB 1: 2026_Income_Statement (Spur Pegasus Styled)
+  // ==========================================================================
+  const wsPnlData = [
+    [`Sabino Canyon Spur - Income Statement ${periodFull}`.trim(), "", "", ""],
+    [`Generated: ${generatedDate}`, "", "", ""],
+    ["", "", "", ""],
+    ["2026 Spur Account Name", "P&L Classification", "Amount (ZAR)", "% of Turnover"]
+  ];
+
+  const rowIndexMap = {};
+  const secRowBounds = {};
+  let rNum = 5;
+
+  activePnlRows.forEach(item => {
+    if (item.type === "HEADER") {
+      wsPnlData.push([stripCategoryCodeRange(item.label), "", "", ""]);
+      rowIndexMap[item.label] = rNum++;
+    } else if (item.code) {
+      rowIndexMap[item.code] = rNum;
+      if (!secRowBounds[item.sec]) secRowBounds[item.sec] = { first: rNum, last: rNum };
+      secRowBounds[item.sec].last = rNum;
+      wsPnlData.push([item.name, item.group, 0, 0]);
+      rNum++;
+    } else {
+      rowIndexMap[item.key] = rNum;
+      wsPnlData.push([item.label, "P&L Summary", 0, 0]);
+      rNum++;
     }
-    return s;
-  }
+  });
 
-  function applyRowStyle(ws, rowIdx1Based, colCount, styleObj) {
-    for (var c = 0; c < colCount; c++) {
-      var addr = colLetter(c) + rowIdx1Based;
-      if (!ws[addr]) ws[addr] = { t: "s", v: "" };
-      ws[addr].s = styleObj;
-    }
-  }
+  const wsPnl = XLSX.utils.aoa_to_sheet(wsPnlData);
+  const netRevRow = rowIndexMap["NET_TURNOVER"];
 
-  /* ========================================================================
-     2. SINGLE-MONTH MULTI-TAB WORKBOOK EXPORT (WITH LIVE EXCEL FORMULAS)
-     ======================================================================== */
-  function exportSingleMonthWorkbook() {
-    if (typeof window.XLSX === "undefined") {
-      alert("Excel export library (xlsx-js-style) is still loading. Please try again in 2 seconds.");
-      return;
-    }
+  // Style Banner & Column Headers on Tab 1
+  styleRangeRow(wsPnl, 1, ["A", "B", "C", "D"], PEGASUS_XLSX_STYLES.title);
+  styleRangeRow(wsPnl, 2, ["A", "B", "C", "D"], PEGASUS_XLSX_STYLES.subtitle);
+  wsPnl["A4"].s = PEGASUS_XLSX_STYLES.thLeft;
+  wsPnl["B4"].s = PEGASUS_XLSX_STYLES.thLeft;
+  wsPnl["C4"].s = PEGASUS_XLSX_STYLES.thRight;
+  wsPnl["D4"].s = PEGASUS_XLSX_STYLES.thRight;
+  wsPnl["!merges"] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 3 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 3 } }
+  ];
 
-    var appState = window.SabinoApp ? window.SabinoApp.getState() : Core.Store.loadState();
-    var pnl = Core.computePnL(appState.transactions, {
-      taxBasis: appState.taxBasis,
-      t1Cutoff: appState.t1Cutoff
-    });
-    var monthLabel = Core.formatMonthLabel(appState.reportingMonth);
-    var genText = Core.formatGeneratedDate();
-    var storeOnly = appState.exportScope === "STORE_ONLY";
-    var hideZero = Boolean(appState.hideZeroPnl);
+  const pnlRowHeights = [{ hpt: 28 }, { hpt: 20 }, { hpt: 10 }, { hpt: 24 }];
+  let detailStripe = 0;
 
-    var wb = window.XLSX.utils.book_new();
+  activePnlRows.forEach(item => {
+    if (item.type === "HEADER") {
+      const r = rowIndexMap[item.label];
+      styleRangeRow(wsPnl, r, ["A", "B", "C", "D"], PEGASUS_XLSX_STYLES.secHeader);
+      pnlRowHeights.push({ hpt: 22 });
+      detailStripe = 0;
+    } else if (item.code) {
+      const r = rowIndexMap[item.code];
+      const valAmt = Number((fin.accTotals[item.code] || 0).toFixed(2));
+      const valPct = fin.netTurnover ? valAmt / fin.netTurnover : 0;
+      const isEven = detailStripe++ % 2 === 0;
+      const stL = isEven ? PEGASUS_XLSX_STYLES.rowEvenLeft : PEGASUS_XLSX_STYLES.rowOddLeft;
+      const stR = isEven ? PEGASUS_XLSX_STYLES.rowEvenRight : PEGASUS_XLSX_STYLES.rowOddRight;
 
-    /* ----------------------------------------------------------------------
-       SHEET 2 DATA PREP: 2_Vendor_Mapping_Audit (Built first to get exact row count)
-       ---------------------------------------------------------------------- */
-    var auditRows = [
-      ["Sabino Canyon Spur - Vendor Mapping & Ledger Audit (" + monthLabel + ")"],
-      [genText + " | Basis: " + (appState.taxBasis === "EXCLUSIVE" ? "Excl. 15% VAT" : "Bank VAT Inclusive")],
-      [],
-      ["Date", "Bank Description", "Original Reference", "Effective Amount (ZAR)", "GL Code", "GL Account Name", "USAR Section", "Status", "VAT Rule", "Raw Bank Amount (ZAR)"]
-    ];
+      wsPnl[`A${r}`].s = stL;
+      wsPnl[`B${r}`].s = stL;
+      wsPnl[`C${r}`] = {
+        t: "n",
+        f: `SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"${item.code}")`,
+        v: valAmt,
+        z: '"R "#,##0.00',
+        s: stR
+      };
+      wsPnl[`D${r}`] = {
+        t: "n",
+        f: `IFERROR(C${r}/$C$${netRevRow},0)`,
+        v: valPct,
+        z: "0.0%",
+        s: stR
+      };
+      pnlRowHeights.push({ hpt: 19 });
+    } else if (item.key) {
+      const r = rowIndexMap[item.key];
+      const isFinal = item.type === "FINAL";
+      const isKpi = item.type === "KPI";
+      const stL = isFinal ? PEGASUS_XLSX_STYLES.finalLeft : (isKpi ? PEGASUS_XLSX_STYLES.kpiLeft : PEGASUS_XLSX_STYLES.subtotalLeft);
+      const stR = isFinal ? PEGASUS_XLSX_STYLES.finalRight : (isKpi ? PEGASUS_XLSX_STYLES.kpiRight : PEGASUS_XLSX_STYLES.subtotalRight);
 
-    pnl.lines.forEach(function (ln) {
-      var acc = Core.GL_MAP[ln.glCode] || { name: "Unclassified", section: "SEC_4" };
-      var sec = Core.SECTIONS.find(function (s) { return s.id === acc.section; });
-      auditRows.push([
-        ln.date || "",
-        ln.description || "",
-        ln.originalDescription || "",
-        Number((ln.effectiveAmount || 0).toFixed(2)),
-        ln.glCode || "",
-        acc.name,
-        sec ? sec.title : "",
-        ln.status || "MAPPED",
-        ln.vatOverride || "AUTO",
-        Number((ln.rawAmount || 0).toFixed(2))
-      ]);
-    });
+      wsPnl[`A${r}`].s = stL;
+      wsPnl[`B${r}`].s = stL;
 
-    var lastAuditRow = Math.max(5, auditRows.length);
-    var auditGlRange = "'2_Vendor_Mapping_Audit'!$E$5:$E$" + lastAuditRow;
-    var auditEffRange = "'2_Vendor_Mapping_Audit'!$D$5:$D$" + lastAuditRow;
-    var auditRawRange = "'2_Vendor_Mapping_Audit'!$J$5:$J$" + lastAuditRow;
+      const setSub = (formulaStr, numVal) => {
+        wsPnl[`C${r}`] = { t: "n", f: formulaStr, v: Number(numVal.toFixed(2)), z: '"R "#,##0.00', s: stR };
+        wsPnl[`D${r}`] = { t: "n", f: `IFERROR(C${r}/$C$${netRevRow},0)`, v: fin.netTurnover ? numVal / fin.netTurnover : 0, z: "0.0%", s: stR };
+      };
 
-    /* ----------------------------------------------------------------------
-       SHEET 1: 1_2026_Income_Statement
-       ---------------------------------------------------------------------- */
-    var pnlAoA = [
-      ["Sabino Canyon Spur - Income Statement " + monthLabel],
-      [genText],
-      [],
-      ["GL Code", "Account / Category", "Amount (ZAR)", "% of Turnover"]
-    ];
-    var pnlMeta = [
-      { kind: "title" },
-      { kind: "subline" },
-      { kind: "blank" },
-      { kind: "header" }
-    ];
-
-    var revTotalRow = 5;
-
-    function appendPnLSection(secId, subtotalLabel, customSubKind) {
-      var sec = Core.SECTIONS.find(function (s) { return s.id === secId; });
-      pnlAoA.push([sec.codeRange, sec.title, "", ""]);
-      pnlMeta.push({ kind: "cat" });
-
-      var startRow = pnlAoA.length + 1;
-      Core.CHART_OF_ACCOUNTS.forEach(function (acc) {
-        if (acc.section !== secId) return;
-        var cachedVal = pnl.glTotals[acc.code] || 0;
-        if (hideZero && Math.abs(cachedVal) < 0.005) return;
-
-        var r1 = pnlAoA.length + 1;
-        var formulaStr = secId === "SEC_1"
-          ? ('SUMIFS(' + auditEffRange + ',' + auditGlRange + ',"' + acc.code + '")')
-          : ('-SUMIFS(' + auditEffRange + ',' + auditGlRange + ',"' + acc.code + '")');
-
-        pnlAoA.push([
-          acc.code,
-          acc.name,
-          { t: "n", f: formulaStr, v: Number(cachedVal.toFixed(2)) },
-          { t: "n", f: "IFERROR(C" + r1 + "/$C$" + revTotalRow + ",0)", v: pnl.totalRevenue ? (cachedVal / pnl.totalRevenue) : 0 }
-        ]);
-        pnlMeta.push({ kind: "account" });
-      });
-
-      var endRow = pnlAoA.length;
-      var subRow = pnlAoA.length + 1;
-      var secSumCached = 0;
-      Core.CHART_OF_ACCOUNTS.forEach(function (acc) {
-        if (acc.section === secId) secSumCached += pnl.glTotals[acc.code] || 0;
-      });
-
-      var sumFormula = endRow >= startRow ? ("SUM(C" + startRow + ":C" + endRow + ")") : "0";
-      pnlAoA.push([
-        "",
-        subtotalLabel,
-        { t: "n", f: sumFormula, v: Number(secSumCached.toFixed(2)) },
-        { t: "n", f: "IFERROR(C" + subRow + "/$C$" + revTotalRow + ",0)", v: pnl.totalRevenue ? (secSumCached / pnl.totalRevenue) : 0 }
-      ]);
-      pnlMeta.push({ kind: customSubKind || "subtotal" });
-      return subRow;
-    }
-
-    function appendPnLKpi(label, formulaStr, cachedVal, kind) {
-      var r1 = pnlAoA.length + 1;
-      pnlAoA.push([
-        "",
-        label,
-        { t: "n", f: formulaStr, v: Number(cachedVal.toFixed(2)) },
-        { t: "n", f: "IFERROR(C" + r1 + "/$C$" + revTotalRow + ",0)", v: pnl.totalRevenue ? (cachedVal / pnl.totalRevenue) : 0 }
-      ]);
-      pnlMeta.push({ kind: kind || "kpi" });
-      return r1;
-    }
-
-    /* Fix revenue total row index dynamically before rendering */
-    var visibleRevCount = Core.CHART_OF_ACCOUNTS.filter(function (a) {
-      return a.section === "SEC_1" && (!hideZero || Math.abs(pnl.glTotals[a.code] || 0) >= 0.005);
-    }).length;
-    revTotalRow = 4 + 1 + visibleRevCount + 1;
-
-    var rRev = appendPnLSection("SEC_1", "TOTAL REVENUE (NET TURNOVER)");
-    var rCogs = appendPnLSection("SEC_2", "TOTAL COST OF SALES");
-    var rGp = appendPnLKpi("GROSS PROFIT", "C" + rRev + "-C" + rCogs, pnl.grossProfit, "kpi");
-
-    var rLab = appendPnLSection("SEC_3", "TOTAL LABOUR & PEOPLE COSTS");
-    appendPnLKpi("PRIME COST (COGS + LABOUR)", "C" + rCogs + "+C" + rLab, pnl.primeCost, "subtotal");
-
-    var rCtrl = appendPnLSection("SEC_4", "TOTAL CONTROLLABLE OPERATING EXPENSES");
-    var rCp = appendPnLKpi("CONTROLLABLE PROFIT", "C" + rGp + "-C" + rLab + "-C" + rCtrl, pnl.controllableProfit, "kpi");
-
-    var rOcc = appendPnLSection("SEC_5", "TOTAL OCCUPANCY & FIXED OVERHEADS");
-    var rEbitda = appendPnLKpi("EBITDA", "C" + rCp + "-C" + rOcc, pnl.ebitda, "subtotal");
-
-    var rNonOp = appendPnLSection("SEC_6", "TOTAL NON-OPERATING & FINANCE COSTS");
-    var rNpbt = appendPnLKpi("NET PROFIT BEFORE TAX (Store Operating P&L)", "C" + rEbitda + "-C" + rNonOp, pnl.storeNetProfit, "kpi");
-
-    var rOwner = null;
-    var rTdk = null;
-    var rSurplus = null;
-    if (!storeOnly) {
-      rOwner = appendPnLSection("SEC_7", "TOTAL OWNER & PERSONAL EXPENDITURE", "subtotal");
-      rTdk = appendPnLSection("SEC_TDK", "TOTAL TDK", "tdk");
-      rSurplus = appendPnLKpi("NET SURPLUS (AFTER OWNER & TDK)", "C" + rNpbt + "-C" + rOwner + "-C" + rTdk, pnl.trueNetSurplus, "owner");
-    }
-
-    var wsPnl = window.XLSX.utils.aoa_to_sheet(pnlAoA);
-    wsPnl["!cols"] = [{ wch: 12 }, { wch: 52 }, { wch: 18 }, { wch: 15 }];
-    wsPnl["!rows"] = [{ hpt: 24 }, { hpt: 18 }, { hpt: 10 }, { hpt: 24 }];
-
-    pnlMeta.forEach(function (m, idx) {
-      var r = idx + 1;
-      if (m.kind === "title") wsPnl["A" + r].s = STYLES.title;
-      else if (m.kind === "subline") wsPnl["A" + r].s = STYLES.subline;
-      else if (m.kind === "header") {
-        wsPnl["A" + r].s = STYLES.tableHeader;
-        wsPnl["B" + r].s = STYLES.tableHeader;
-        wsPnl["C" + r].s = STYLES.tableHeaderNum;
-        wsPnl["D" + r].s = STYLES.tableHeaderNum;
-      } else if (m.kind === "cat") {
-        applyRowStyle(wsPnl, r, 4, STYLES.catHeader);
-      } else if (m.kind === "account") {
-        wsPnl["A" + r].s = STYLES.dataCode;
-        wsPnl["B" + r].s = STYLES.dataText;
-        wsPnl["C" + r].s = STYLES.dataNum;
-        wsPnl["D" + r].s = STYLES.dataPct;
-      } else if (m.kind === "subtotal") {
-        wsPnl["A" + r].s = STYLES.subtotalText;
-        wsPnl["B" + r].s = STYLES.subtotalText;
-        wsPnl["C" + r].s = STYLES.subtotalNum;
-        wsPnl["D" + r].s = STYLES.subtotalPct;
-      } else if (m.kind === "kpi") {
-        wsPnl["A" + r].s = STYLES.kpiText;
-        wsPnl["B" + r].s = STYLES.kpiText;
-        wsPnl["C" + r].s = STYLES.kpiNum;
-        wsPnl["D" + r].s = STYLES.kpiPct;
-      } else if (m.kind === "tdk") {
-        wsPnl["A" + r].s = STYLES.tdkText;
-        wsPnl["B" + r].s = STYLES.tdkText;
-        wsPnl["C" + r].s = STYLES.tdkNum;
-        wsPnl["D" + r].s = STYLES.tdkPct;
-      } else if (m.kind === "owner") {
-        wsPnl["A" + r].s = STYLES.ownerText;
-        wsPnl["B" + r].s = STYLES.ownerText;
-        wsPnl["C" + r].s = STYLES.ownerNum;
-        wsPnl["D" + r].s = STYLES.ownerPct;
-      }
-    });
-
-    window.XLSX.utils.book_append_sheet(wb, wsPnl, "1_2026_Income_Statement");
-
-    /* ----------------------------------------------------------------------
-       SHEET 2: 2_Vendor_Mapping_Audit
-       ---------------------------------------------------------------------- */
-    var wsAudit = window.XLSX.utils.aoa_to_sheet(auditRows);
-    wsAudit["!cols"] = [
-      { wch: 13 }, { wch: 42 }, { wch: 34 }, { wch: 18 },
-      { wch: 10 }, { wch: 36 }, { wch: 28 }, { wch: 15 }, { wch: 14 }, { wch: 18 }
-    ];
-    wsAudit["A1"].s = STYLES.title;
-    wsAudit["A2"].s = STYLES.subline;
-    for (var ac = 0; ac < 10; ac++) {
-      var hAddr = colLetter(ac) + "4";
-      wsAudit[hAddr].s = (ac === 3 || ac === 9) ? STYLES.tableHeaderNum : STYLES.tableHeader;
-    }
-    for (var ar = 5; ar <= auditRows.length; ar++) {
-      wsAudit["A" + ar].s = STYLES.dataText;
-      wsAudit["B" + ar].s = STYLES.dataText;
-      wsAudit["C" + ar].s = STYLES.dataText;
-      wsAudit["D" + ar].s = STYLES.dataNum;
-      wsAudit["E" + ar].s = STYLES.dataCode;
-      wsAudit["F" + ar].s = STYLES.dataText;
-      wsAudit["G" + ar].s = STYLES.dataText;
-      wsAudit["H" + ar].s = STYLES.dataText;
-      wsAudit["I" + ar].s = STYLES.dataText;
-      wsAudit["J" + ar].s = STYLES.dataNum;
-    }
-    window.XLSX.utils.book_append_sheet(wb, wsAudit, "2_Vendor_Mapping_Audit");
-
-    /* ----------------------------------------------------------------------
-       SHEET 3: 3_Bank_vs_2026_Comparison (RECONCILIATION BRIDGE)
-       ---------------------------------------------------------------------- */
-    var bridgeAoA = [
-      ["Sabino Canyon Spur - Bank Statement vs. 2026 P&L Reconciliation (" + monthLabel + ")"],
-      [genText],
-      [],
-      ["Reconciliation Bridge Step", "Amount (ZAR)"],
-      ["A. Raw Bank Statement Cash Movement", ""],
-      ["Total Bank Inflows (Deposits & Card Settlements)", { t: "n", f: 'SUMIF(' + auditRawRange + ',">0")', v: Number(pnl.rawInflows.toFixed(2)) }],
-      ["Total Bank Outflows (Payments, Debit Orders & Fees)", { t: "n", f: 'SUMIF(' + auditRawRange + ',"<0")', v: Number(pnl.rawOutflows.toFixed(2)) }],
-      ["Net Bank Cash Movement (Inflows less Outflows)", { t: "n", f: "B6+B7", v: Number(pnl.rawBankNetMovement.toFixed(2)) }],
-      ["B. Tax & Balance Sheet / Non-P&L Adjustments", ""],
-      ["Less: 15% Input/Output VAT Extracted", { t: "n", f: "SUM(" + auditEffRange + ")-B8", v: Number((-pnl.vatExtractedNet).toFixed(2)) }],
-      ["Less: BS-VAT (SARS VAT201 Settlements)", { t: "n", f: '-SUMIFS(' + auditEffRange + ',' + auditGlRange + ',"BS-VAT")', v: Number((-(pnl.glTotals["BS-VAT"] || 0)).toFixed(2)) }],
-      ["Less: BS-CAP (Loans & CapEx)", { t: "n", f: '-SUMIFS(' + auditEffRange + ',' + auditGlRange + ',"BS-CAP")', v: Number((-(pnl.glTotals["BS-CAP"] || 0)).toFixed(2)) }],
-      ["Less: EXCLUDE (Waiter Tips / Advance X & Inter-Account Transfers)", { t: "n", f: '-SUMIFS(' + auditEffRange + ',' + auditGlRange + ',"EXCLUDE")', v: Number((-(pnl.glTotals["EXCLUDE"] || 0)).toFixed(2)) }],
-      ["NET SURPLUS (AFTER OWNER & TDK)", { t: "n", f: "B8+SUM(B10:B13)", v: Number(pnl.trueNetSurplus.toFixed(2)) }],
-      ["C. Owner & TDK Expenditure Bridge (9010–9090 & TDK)", ""],
-      ["Add Back: Total Owner Drawings & Personal Spend (9010–9090)", { t: "n", f: rOwner ? ("'1_2026_Income_Statement'!C" + rOwner) : Number(pnl.totalOwnerSpend.toFixed(2)), v: Number(pnl.totalOwnerSpend.toFixed(2)) }],
-      ["Add Back: Total TDK Entries (Knysna / TDK)", { t: "n", f: rTdk ? ("'1_2026_Income_Statement'!C" + rTdk) : Number(pnl.totalTdk.toFixed(2)), v: Number(pnl.totalTdk.toFixed(2)) }],
-      ["NET PROFIT BEFORE TAX (2026 Spur Store Operating P&L)", { t: "n", f: "B14+B16+B17", v: Number(pnl.storeNetProfit.toFixed(2)) }],
-      ["Reconciliation Checksum Variance (Must Equal R 0.00)", { t: "n", f: "B18-'1_2026_Income_Statement'!C" + rNpbt, v: 0 }]
-    ];
-
-    var wsBridge = window.XLSX.utils.aoa_to_sheet(bridgeAoA);
-    wsBridge["!cols"] = [{ wch: 62 }, { wch: 22 }];
-    wsBridge["A1"].s = STYLES.title;
-    wsBridge["A2"].s = STYLES.subline;
-    wsBridge["A4"].s = STYLES.tableHeader;
-    wsBridge["B4"].s = STYLES.tableHeaderNum;
-
-    [5, 9, 15].forEach(function (r) { applyRowStyle(wsBridge, r, 2, STYLES.catHeader); });
-    [6, 7, 10, 11, 12, 13, 16, 17].forEach(function (r) {
-      wsBridge["A" + r].s = STYLES.dataText;
-      wsBridge["B" + r].s = STYLES.dataNum;
-    });
-    wsBridge["A8"].s = STYLES.subtotalText; wsBridge["B8"].s = STYLES.subtotalNum;
-    wsBridge["A14"].s = STYLES.ownerText; wsBridge["B14"].s = STYLES.ownerNum;
-    wsBridge["A18"].s = STYLES.kpiText; wsBridge["B18"].s = STYLES.kpiNum;
-    wsBridge["A19"].s = STYLES.reconText; wsBridge["B19"].s = STYLES.reconNum;
-
-    window.XLSX.utils.book_append_sheet(wb, wsBridge, "3_Bank_vs_2026_Comparison");
-
-    /* ----------------------------------------------------------------------
-       SHEET 4: 4_GL_Codes_Reference
-       ---------------------------------------------------------------------- */
-    var refAoA = [
-      ["Sabino Canyon Spur - 2026 USAR, Owner & TDK Chart of Accounts Reference"],
-      [genText],
-      [],
-      ["GL Code", "USAR Section", "Account Name", "SARS VAT Rule", "Auto-Mapping Keywords", "Active Period Total (ZAR)"]
-    ];
-
-    Core.CHART_OF_ACCOUNTS.forEach(function (acc) {
-      var sec = Core.SECTIONS.find(function (s) { return s.id === acc.section; });
-      var fStr = (acc.section === "SEC_1" || acc.section === "SEC_8")
-        ? ('SUMIFS(' + auditEffRange + ',' + auditGlRange + ',"' + acc.code + '")')
-        : ('-SUMIFS(' + auditEffRange + ',' + auditGlRange + ',"' + acc.code + '")');
-
-      refAoA.push([
-        acc.code,
-        sec ? sec.title : "",
-        acc.name,
-        acc.vatMode === "STD_15" ? "15% Standard Vatable" : "0% / Non-Vatable",
-        acc.keywords,
-        { t: "n", f: fStr, v: Number((pnl.glTotals[acc.code] || 0).toFixed(2)) }
-      ]);
-    });
-
-    var wsRef = window.XLSX.utils.aoa_to_sheet(refAoA);
-    wsRef["!cols"] = [{ wch: 11 }, { wch: 30 }, { wch: 44 }, { wch: 22 }, { wch: 48 }, { wch: 20 }];
-    wsRef["A1"].s = STYLES.title;
-    wsRef["A2"].s = STYLES.subline;
-    for (var rc = 0; rc < 6; rc++) {
-      wsRef[colLetter(rc) + "4"].s = rc === 5 ? STYLES.tableHeaderNum : STYLES.tableHeader;
-    }
-    for (var rr = 5; rr <= refAoA.length; rr++) {
-      wsRef["A" + rr].s = STYLES.dataCode;
-      wsRef["B" + rr].s = STYLES.dataText;
-      wsRef["C" + rr].s = STYLES.dataText;
-      wsRef["D" + rr].s = STYLES.dataText;
-      wsRef["E" + rr].s = STYLES.dataText;
-      wsRef["F" + rr].s = STYLES.dataNum;
-    }
-    window.XLSX.utils.book_append_sheet(wb, wsRef, "4_GL_Codes_Reference");
-
-    var fileName = "Sabino_Canyon_Spur_2026_PnL_" + (appState.reportingMonth || "2026-09") + ".xlsx";
-    window.XLSX.writeFile(wb, fileName);
-  }
-
-  /* ========================================================================
-     3. MONTH-OVER-MONTH (MARCH – FEBRUARY FY) WORKBOOK EXPORT
-     ======================================================================== */
-  function exportMomWorkbook(fyStartYear) {
-    if (typeof window.XLSX === "undefined") {
-      alert("Excel export library (xlsx-js-style) is still loading. Please try again in 2 seconds.");
-      return;
-    }
-    if (!window.SabinoMoM) {
-      alert("Month-over-Month engine is not ready yet.");
-      return;
-    }
-
-    var fy = fyStartYear || window.SabinoMoM.getSelectedFyStart();
-    var matrix = window.SabinoMoM.buildFiscalYearMatrix(fy);
-    var appState = window.SabinoApp ? window.SabinoApp.getState() : Core.Store.loadState();
-    var storeOnly = appState.exportScope === "STORE_ONLY";
-    var hideZero = Boolean(appState.hideZeroPnl);
-
-    /* Title Row 1 ONLY (No Generated subline on MoM exports) */
-    var headerRow = ["GL Code", "Account / Category"];
-    matrix.months.forEach(function (m) { headerRow.push(m.shortLabel); });
-    headerRow.push("FY YTD");
-
-    var aoa = [
-      ["Sabino Canyon Spur - Month-over-Month Income Statement (FY " + fy + "/" + (fy + 1) + ")"],
-      [],
-      headerRow
-    ];
-    var meta = [
-      { kind: "title" },
-      { kind: "blank" },
-      { kind: "header" }
-    ];
-
-    function appendMomSection(secId, subtotalLabel, customSubKind) {
-      var sec = Core.SECTIONS.find(function (s) { return s.id === secId; });
-      var catRow = [sec.codeRange, sec.title];
-      for (var i = 0; i < 13; i++) catRow.push("");
-      aoa.push(catRow);
-      meta.push({ kind: "cat" });
-
-      var startRow = aoa.length + 1;
-      Core.CHART_OF_ACCOUNTS.forEach(function (acc) {
-        if (acc.section !== secId) return;
-        var ytdVal = matrix.ytd.glTotals[acc.code] || 0;
-        var anyNonZero = matrix.months.some(function (m) { return Math.abs(m.glTotals[acc.code] || 0) >= 0.005; });
-        if (hideZero && !anyNonZero && Math.abs(ytdVal) < 0.005) return;
-
-        var r1 = aoa.length + 1;
-        var row = [acc.code, acc.name];
-        matrix.months.forEach(function (m) {
-          row.push(Number((m.glTotals[acc.code] || 0).toFixed(2)));
-        });
-        row.push({ t: "n", f: "SUM(C" + r1 + ":N" + r1 + ")", v: Number(ytdVal.toFixed(2)) });
-        aoa.push(row);
-        meta.push({ kind: "account" });
-      });
-
-      var endRow = aoa.length;
-      var subRow = aoa.length + 1;
-      var sRow = ["", subtotalLabel];
-      for (var c = 2; c <= 14; c++) {
-        var col = colLetter(c);
-        var fStr = endRow >= startRow ? ("SUM(" + col + startRow + ":" + col + endRow + ")") : "0";
-        var cached = 0;
-        if (c < 14) {
-          Core.CHART_OF_ACCOUNTS.forEach(function (acc) {
-            if (acc.section === secId) cached += matrix.months[c - 2].glTotals[acc.code] || 0;
-          });
+      if (item.sec) {
+        const b = secRowBounds[item.sec];
+        const secTotMap = {
+          NET_TURNOVER: fin.netTurnover,
+          TOTAL_COGS: fin.totalCogs,
+          TOTAL_LABOUR: fin.totalLabour,
+          TOTAL_OPEX: fin.totalOpex,
+          TOTAL_OCCUPANCY: fin.totalOccupancy,
+          TOTAL_BELOW: fin.totalBelow
+        };
+        if (b) {
+          setSub(`SUM(C${b.first}:C${b.last})`, secTotMap[item.key] || 0);
         } else {
-          Core.CHART_OF_ACCOUNTS.forEach(function (acc) {
-            if (acc.section === secId) cached += matrix.ytd.glTotals[acc.code] || 0;
-          });
+          wsPnl[`C${r}`] = { t: "n", v: 0, z: '"R "#,##0.00', s: stR };
+          wsPnl[`D${r}`] = { t: "n", f: `IFERROR(C${r}/$C$${netRevRow},0)`, v: 0, z: "0.0%", s: stR };
         }
-        sRow.push({ t: "n", f: fStr, v: Number(cached.toFixed(2)) });
+      } else if (item.key === "GROSS_PROFIT") {
+        setSub(`C${netRevRow}-C${rowIndexMap["TOTAL_COGS"]}`, fin.grossProfit);
+      } else if (item.key === "PRIME_COST") {
+        setSub(`C${rowIndexMap["TOTAL_COGS"]}+C${rowIndexMap["TOTAL_LABOUR"]}`, fin.primeCost);
+      } else if (item.key === "CONTROLLABLE_PROFIT") {
+        setSub(`C${rowIndexMap["GROSS_PROFIT"]}-C${rowIndexMap["TOTAL_LABOUR"]}-C${rowIndexMap["TOTAL_OPEX"]}`, fin.controllableProfit);
+      } else if (item.key === "EBITDA") {
+        setSub(`C${rowIndexMap["CONTROLLABLE_PROFIT"]}-C${rowIndexMap["TOTAL_OCCUPANCY"]}`, fin.ebitda);
+      } else if (item.key === "NET_PROFIT") {
+        setSub(`C${rowIndexMap["EBITDA"]}-C${rowIndexMap["TOTAL_BELOW"]}`, fin.netProfitBeforeTax);
       }
-      aoa.push(sRow);
-      meta.push({ kind: customSubKind || "subtotal" });
-      return subRow;
+      pnlRowHeights.push({ hpt: isFinal ? 24 : 21 });
     }
+  });
 
-    function appendMomKpi(label, buildFormulaFn, metricKey, kind) {
-      var r1 = aoa.length + 1;
-      var row = ["", label];
-      for (var c = 2; c <= 14; c++) {
-        var col = colLetter(c);
-        var cached = c < 14 ? matrix.months[c - 2][metricKey] : matrix.ytd[metricKey];
-        row.push({ t: "n", f: buildFormulaFn(col), v: Number((cached || 0).toFixed(2)) });
-      }
-      aoa.push(row);
-      meta.push({ kind: kind || "kpi" });
-      return r1;
-    }
+  wsPnl["!rows"] = pnlRowHeights;
+  wsPnl["!cols"] = [{ wch: 52 }, { wch: 24 }, { wch: 18 }, { wch: 14 }];
+  XLSX.utils.book_append_sheet(wb, wsPnl, "2026_Income_Statement");
 
-    var rRev = appendMomSection("SEC_1", "TOTAL REVENUE (NET TURNOVER)");
-    var rCogs = appendMomSection("SEC_2", "TOTAL COST OF SALES");
-    var rGp = appendMomKpi("GROSS PROFIT", function (col) { return col + rRev + "-" + col + rCogs; }, "grossProfit", "kpi");
+  // ==========================================================================
+  // TAB 2: Vendor_Mapping_Audit (Spur Pegasus Styled)
+  // ==========================================================================
+  const wsAudData = [
+    [`Sabino Canyon Spur - Vendor & Transaction Mapping Audit ${periodFull}`.trim(), "", "", "", "", "", "", "", "", ""],
+    ["CSV Inflows:", 0, "CSV Outflows:", 0, "Cashbook Surplus:", 0, "Unmapped:", 0, "Status:", `Generated: ${generatedDate}`],
+    ["", "", "", "", "", "", "", "", "", ""],
+    ["Audit ID", "Source Section", "Row", "Vendor / Transaction Description", "Amount (ZAR)", "Mapped 2026 Code", "Mapped 2026 Account Name", "P&L Classification", "Reclassification Status", "Audit & Compliance Notes"]
+  ];
 
-    var rLab = appendMomSection("SEC_3", "TOTAL LABOUR & PEOPLE COSTS");
-    appendMomKpi("PRIME COST (COGS + LABOUR)", function (col) { return col + rCogs + "+" + col + rLab; }, "primeCost", "subtotal");
+  exportAuditRows.forEach(r => {
+    wsAudData.push([
+      r.id, r.origSection, r.csvRow, r.vendor, r.amount,
+      r.code, r.accName, r.accGroup, r.status, r.note
+    ]);
+  });
 
-    var rCtrl = appendMomSection("SEC_4", "TOTAL CONTROLLABLE OPERATING EXPENSES");
-    var rCp = appendMomKpi("CONTROLLABLE PROFIT", function (col) { return col + rGp + "-" + col + rLab + "-" + col + rCtrl; }, "controllableProfit", "kpi");
+  const audTotRow = audEnd + 1;
+  wsAudData.push(["TOTAL", "", "", `All ${auditCount} Audit & Override Lines`, 0, "", "", "", "", ""]);
 
-    var rOcc = appendMomSection("SEC_5", "TOTAL OCCUPANCY & FIXED OVERHEADS");
-    var rEbitda = appendMomKpi("EBITDA", function (col) { return col + rCp + "-" + col + rOcc; }, "ebitda", "subtotal");
+  const wsAud = XLSX.utils.aoa_to_sheet(wsAudData);
+  const audCols = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
+  styleRangeRow(wsAud, 1, audCols, PEGASUS_XLSX_STYLES.title);
+  styleRangeRow(wsAud, 2, audCols, PEGASUS_XLSX_STYLES.subtitle);
+  wsAud["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 9 } }];
 
-    var rNonOp = appendMomSection("SEC_6", "TOTAL NON-OPERATING & FINANCE COSTS");
-    var rNpbt = appendMomKpi("NET PROFIT BEFORE TAX (Store Operating P&L)", function (col) { return col + rEbitda + "-" + col + rNonOp; }, "storeNetProfit", "kpi");
+  audCols.forEach(c => {
+    wsAud[`${c}4`].s = (c === "E") ? PEGASUS_XLSX_STYLES.thRight : ((c === "A" || c === "B" || c === "C" || c === "F") ? PEGASUS_XLSX_STYLES.thCenter : PEGASUS_XLSX_STYLES.thLeft);
+  });
 
-    if (!storeOnly) {
-      var rOwner = appendMomSection("SEC_7", "TOTAL OWNER & PERSONAL EXPENDITURE", "subtotal");
-      var rTdk = appendMomSection("SEC_TDK", "TOTAL TDK", "tdk");
-      appendMomKpi("NET SURPLUS (AFTER OWNER & TDK)", function (col) { return col + rNpbt + "-" + col + rOwner + "-" + col + rTdk; }, "trueNetSurplus", "owner");
-    }
+  wsAud["B2"] = { t: "n", f: `SUMIF(B${audStart}:B${audEnd},"Income",E${audStart}:E${audEnd})`, v: Number(fin.rawInflows.toFixed(2)), z: '"R "#,##0.00', s: PEGASUS_XLSX_STYLES.subtitle };
+  wsAud["D2"] = { t: "n", f: `SUMIFS(E${audStart}:E${audEnd},B${audStart}:B${audEnd},"<>Income",B${audStart}:B${audEnd},"<>Pilot POS")`, v: Number(fin.rawOutflows.toFixed(2)), z: '"R "#,##0.00', s: PEGASUS_XLSX_STYLES.subtitle };
+  wsAud["F2"] = { t: "n", f: "B2-D2", v: Number(fin.netCashSurplus.toFixed(2)), z: '"R "#,##0.00', s: PEGASUS_XLSX_STYLES.subtitle };
+  wsAud["H2"] = { t: "n", f: `COUNTIF(G${audStart}:G${audEnd},"UNMAPPED")`, v: 0, z: "#,##0", s: PEGASUS_XLSX_STYLES.subtitle };
+  wsAud["J2"] = { t: "s", v: `Generated: ${generatedDate}`, s: PEGASUS_XLSX_STYLES.subtitle };
 
-    var wb = window.XLSX.utils.book_new();
-    var ws = window.XLSX.utils.aoa_to_sheet(aoa);
-    var cols = [{ wch: 10 }, { wch: 44 }];
-    for (var m = 0; m < 12; m++) cols.push({ wch: 14 });
-    cols.push({ wch: 16 });
-    ws["!cols"] = cols;
+  exportAuditRows.forEach((rowObj, idx) => {
+    const r = audStart + idx;
+    const isEven = idx % 2 === 0;
+    const stL = isEven ? PEGASUS_XLSX_STYLES.rowEvenLeft : PEGASUS_XLSX_STYLES.rowOddLeft;
+    const stR = isEven ? PEGASUS_XLSX_STYLES.rowEvenRight : PEGASUS_XLSX_STYLES.rowOddRight;
+    const stC = isEven ? PEGASUS_XLSX_STYLES.rowEvenCenter : PEGASUS_XLSX_STYLES.rowOddCenter;
 
-    meta.forEach(function (m, idx) {
-      var r = idx + 1;
-      if (m.kind === "title") ws["A" + r].s = STYLES.title;
-      else if (m.kind === "header") {
-        ws["A" + r].s = STYLES.tableHeader;
-        ws["B" + r].s = STYLES.tableHeader;
-        for (var c = 2; c < 14; c++) ws[colLetter(c) + r].s = STYLES.tableHeaderNum;
-        ws["O" + r].s = STYLES.tableHeaderDarkNum;
-      } else if (m.kind === "cat") {
-        applyRowStyle(ws, r, 15, STYLES.catHeader);
-      } else if (m.kind === "account") {
-        ws["A" + r].s = STYLES.dataCode;
-        ws["B" + r].s = STYLES.dataText;
-        for (var c2 = 2; c2 <= 14; c2++) ws[colLetter(c2) + r].s = STYLES.dataNum;
-      } else if (m.kind === "subtotal") {
-        ws["A" + r].s = STYLES.subtotalText;
-        ws["B" + r].s = STYLES.subtotalText;
-        for (var c3 = 2; c3 <= 14; c3++) ws[colLetter(c3) + r].s = STYLES.subtotalNum;
-      } else if (m.kind === "kpi") {
-        ws["A" + r].s = STYLES.kpiText;
-        ws["B" + r].s = STYLES.kpiText;
-        for (var c4 = 2; c4 <= 14; c4++) ws[colLetter(c4) + r].s = STYLES.kpiNum;
-      } else if (m.kind === "tdk") {
-        ws["A" + r].s = STYLES.tdkText;
-        ws["B" + r].s = STYLES.tdkText;
-        for (var c5 = 2; c5 <= 14; c5++) ws[colLetter(c5) + r].s = STYLES.tdkNum;
-      } else if (m.kind === "owner") {
-        ws["A" + r].s = STYLES.ownerText;
-        ws["B" + r].s = STYLES.ownerText;
-        for (var c6 = 2; c6 <= 14; c6++) ws[colLetter(c6) + r].s = STYLES.ownerNum;
-      }
-    });
+    wsAud[`A${r}`].s = stC;
+    wsAud[`B${r}`].s = stC;
+    wsAud[`C${r}`].s = stC;
+    wsAud[`D${r}`].s = stL;
+    wsAud[`E${r}`] = { t: "n", v: rowObj.amount, z: '"R "#,##0.00', s: stR };
+    wsAud[`F${r}`].s = stC;
+    wsAud[`G${r}`] = { t: "s", v: rowObj.accName, s: stL };
+    wsAud[`H${r}`] = { t: "s", v: rowObj.accGroup, s: stL };
 
-    window.XLSX.utils.book_append_sheet(wb, ws, "4_Month_over_Month_PnL");
-    window.XLSX.writeFile(wb, "Sabino_Canyon_Spur_MoM_FY_" + fy + "_" + (fy + 1) + ".xlsx");
-  }
+    let stStatus = PEGASUS_XLSX_STYLES.statusOk;
+    if (/Excluded/i.test(rowObj.status)) stStatus = PEGASUS_XLSX_STYLES.statusExcl;
+    else if (/Flag|Needs Review|Pilot|Auto-Calculated/i.test(rowObj.status)) stStatus = PEGASUS_XLSX_STYLES.statusWarn;
+    wsAud[`I${r}`].s = stStatus;
+    wsAud[`J${r}`].s = stL;
+  });
 
-  /* ========================================================================
-     4. OFFLINE PWA SERVICE WORKER REGISTRATION (BLOB WORKER)
-     ======================================================================== */
-  function registerOfflineServiceWorker() {
-    if (!("serviceWorker" in navigator)) return;
-    try {
-      var swCode = [
-        "const CACHE_NAME = 'sabino-bank-pnl-cache-v1';",
-        "self.addEventListener('install', (e) => { self.skipWaiting(); });",
-        "self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });",
-        "self.addEventListener('fetch', (e) => {",
-        "  if (e.request.method !== 'GET') return;",
-        "  e.respondWith(",
-        "    fetch(e.request).then((res) => {",
-        "      const copy = res.clone();",
-        "      caches.open(CACHE_NAME).then((cache) => cache.put(e.request, copy));",
-        "      return res;",
-        "    }).catch(() => caches.match(e.request))",
-        "  );",
-        "});"
-      ].join("\n");
-
-      var blob = new Blob([swCode], { type: "application/javascript" });
-      var swUrl = URL.createObjectURL(blob);
-      navigator.serviceWorker.register(swUrl).catch(function () {
-        /* Fallback cleanly when hosted under strict CSP */
-      });
-    } catch (e) {
-      /* Safe ignore on file:// protocol */
-    }
-  }
-
-  window.SabinoExcel = {
-    exportSingleMonthWorkbook: exportSingleMonthWorkbook,
-    exportMomWorkbook: exportMomWorkbook
+  styleRangeRow(wsAud, audTotRow, audCols, PEGASUS_XLSX_STYLES.finalLeft);
+  wsAud[`E${audTotRow}`] = {
+    t: "n",
+    f: `SUM(E${audStart}:E${audEnd})`,
+    v: Number(exportAuditRows.reduce((s, r) => s + r.amount, 0).toFixed(2)),
+    z: '"R "#,##0.00',
+    s: PEGASUS_XLSX_STYLES.finalRight
   };
 
-  document.addEventListener("DOMContentLoaded", registerOfflineServiceWorker);
+  wsAud["!cols"] = [{ wch: 12 }, { wch: 14 }, { wch: 9 }, { wch: 42 }, { wch: 16 }, { wch: 16 }, { wch: 44 }, { wch: 22 }, { wch: 34 }, { wch: 56 }];
+  XLSX.utils.book_append_sheet(wb, wsAud, "Vendor_Mapping_Audit");
 
-})(window);
+  // ==========================================================================
+  // TAB 3: Raw_vs_2026_Comparison (Spur Pegasus Styled)
+  // ==========================================================================
+  const wsCmpData = [
+    [`Sabino Canyon Spur - Raw Report vs. 2026 P&L Bridge ${periodFull}`.trim(), "", "", "", "", "", ""],
+    [`Generated: ${generatedDate}`, "", "", "", "", "", ""],
+    ["", "", "", "", "", "", ""],
+    ["P&L Category / Metric", "Raw Report (ZAR)", "Raw %", "Reclassified 2026 (ZAR)", "2026 %", "Variance (ZAR)", "Primary Structural Driver"],
+    ["Net Turnover", 0, 0, 0, 0, 0, fin.pilotActive ? "Uses Pilot POS Turnover (Excl. VAT); cashbook Income rows suppressed" : "Top-line inflows (less any excluded revenue lines)"],
+    ["Cost of Sales (COGS)", 0, 0, 0, 0, 0, fin.pilotActive ? "Uses Pilot POS Cost of Sales (Excl. VAT); EasiShoppe kept in LP Gas (7220)" : "Moves fresh produce (Market) & coffee beans into COGS; EasiShoppe moved to LP Gas"],
+    ["GROSS PROFIT (GP)", 0, 0, 0, 0, 0, "True store-level food & beverage margin"],
+    ["Labour & People Costs", 0, 0, 0, 0, 0, "Consolidates Staff Transport, Uber, Uniforms & LMS training (15% VAT retained)"],
+    ["PRIME COST (COGS + LABOUR)", 0, 0, 0, 0, 0, "Core controllable restaurant benchmark"],
+    ["Controllable Operating Expenses", 0, 0, 0, 0, 0, "Includes Royalties, Nat. Marketing, Charity (7490) & EasiShoppe LP Gas (15% VAT retained)"],
+    ["Occupancy & Debit Orders", 0, 0, 0, 0, 0, fin.pilotBaseRent > 0 ? "Base Rent auto-calculated at 7.0% of Pilot Turnover Excl. VAT + store insurance & debit orders" : "Store rental, commercial insurance & debit orders (15% VAT retained)"],
+    ["EBITDA", 0, 0, 0, 0, 0, "True operating cash flow before interest, Balance Sheet VAT & Excluded items"],
+    ["Non-OpEx / Finance Costs", 0, 0, 0, 0, 0, "Removes SARS VAT settlement & moves LSM/Maintenance to OpEx"],
+    ["NET PROFIT BEFORE TAX (P&L)", 0, 0, 0, 0, 0, "True P&L profit once Pilot POS, 7% Base Rent & Balance Sheet VAT adjustments are applied"],
+    [fin.pilotActive ? "Suppressed CSV Lines, 7% Rent & Non-P&L" : "Balance Sheet VAT & Excluded Items", 0, 0, 0, 0, 0, fin.pilotActive ? "Cashbook Income/COGS/8010 replaced by Pilot POS & 7% Base Rent, plus SARS VAT & CapEx" : "SARS VAT liability, CapEx & items marked EXCLUDE outside P&L"],
+    ["RECONCILED CASHBOOK SURPLUS", 0, 0, 0, 0, 0, "Exact cashbook surplus reconciliation to source report"]
+  ];
+
+  const wsCmp = XLSX.utils.aoa_to_sheet(wsCmpData);
+  const cmpCols = ["A", "B", "C", "D", "E", "F", "G"];
+  styleRangeRow(wsCmp, 1, cmpCols, PEGASUS_XLSX_STYLES.title);
+  styleRangeRow(wsCmp, 2, cmpCols, PEGASUS_XLSX_STYLES.subtitle);
+  wsCmp["!merges"] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } }
+  ];
+  cmpCols.forEach(c => {
+    wsCmp[`${c}4`].s = (c === "A" || c === "G") ? PEGASUS_XLSX_STYLES.thLeft : PEGASUS_XLSX_STYLES.thRight;
+  });
+
+  const raw = activeReport.rawSectionTotals;
+  const rawRev = raw["Income"] || 0;
+  const rawCogs = raw["COGS"] || 0;
+  const rawGP = rawRev - rawCogs;
+  const rawLab = raw["Labour"] || 0;
+  const rawPrime = rawCogs + rawLab;
+  const rawOpex = raw["OPEX"] || 0;
+  const rawDebit = raw["Debit Orders"] || 0;
+  const rawEbitda = rawGP - rawLab - rawOpex - rawDebit;
+  const rawNonOp = raw["NonOPEX"] || 0;
+  const rawNet = rawEbitda - rawNonOp;
+  const totalNonPnl = fin.bsVat + fin.bsCap - fin.excludedNetCashAdj + (fin.pilotActive ? (fin.pilotTurnover - fin.pilotCogs - (fin.pilotBaseRent || 0)) : 0);
+
+  const bsAuditSum = `SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"BS-VAT")+SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"BS-CAP")+`;
+  const pilotBridgeTerm = fin.pilotActive
+    ? `+SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"Pilot POS",'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"4010")-SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"Pilot POS",'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"5010")-SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"Pilot POS",'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"8010")`
+    : "";
+  const nonPnlFormula = `${bsAuditSum}SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"EXCLUDE",'Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"<>Income")-SUMIFS('Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd},'Vendor_Mapping_Audit'!$F$${audStart}:$F$${audEnd},"EXCLUDE",'Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"Income")${pilotBridgeTerm}`;
+
+  const cmpFormulas = [
+    [5,  `SUMIF('Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"Income",'Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd})`, rawRev, `'2026_Income_Statement'!C${netRevRow}`, fin.netTurnover, "NORMAL"],
+    [6,  `SUMIF('Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"COGS",'Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd})`, rawCogs, `'2026_Income_Statement'!C${rowIndexMap["TOTAL_COGS"]}`, fin.totalCogs, "NORMAL"],
+    [7,  "B5-B6", rawGP, "D5-D6", fin.grossProfit, "KPI"],
+    [8,  `SUMIF('Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"Labour",'Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd})`, rawLab, `'2026_Income_Statement'!C${rowIndexMap["TOTAL_LABOUR"]}`, fin.totalLabour, "NORMAL"],
+    [9,  "B6+B8", rawPrime, "D6+D8", fin.primeCost, "KPI"],
+    [10, `SUMIF('Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"OPEX",'Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd})`, rawOpex, `'2026_Income_Statement'!C${rowIndexMap["TOTAL_OPEX"]}`, fin.totalOpex, "NORMAL"],
+    [11, `SUMIF('Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"Debit Orders",'Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd})`, rawDebit, `'2026_Income_Statement'!C${rowIndexMap["TOTAL_OCCUPANCY"]}`, fin.totalOccupancy, "NORMAL"],
+    [12, "B7-B8-B10-B11", rawEbitda, "D7-D8-D10-D11", fin.ebitda, "KPI"],
+    [13, `SUMIF('Vendor_Mapping_Audit'!$B$${audStart}:$B$${audEnd},"NonOPEX",'Vendor_Mapping_Audit'!$E$${audStart}:$E$${audEnd})`, rawNonOp, `'2026_Income_Statement'!C${rowIndexMap["TOTAL_BELOW"]}`, fin.totalBelow, "NORMAL"],
+    [14, "B12-B13", rawNet, "D12-D13", fin.netProfitBeforeTax, "FINAL"],
+    [15, "0", 0, nonPnlFormula, totalNonPnl, "NORMAL"],
+    [16, "B14-B15", rawNet, "D14-D15", fin.netCashSurplus, "SUB"]
+  ];
+
+  cmpFormulas.forEach(([r, fB, vB, fD, vD, rowKind], idx) => {
+    const isEven = idx % 2 === 0;
+    let stL = isEven ? PEGASUS_XLSX_STYLES.rowEvenLeft : PEGASUS_XLSX_STYLES.rowOddLeft;
+    let stR = isEven ? PEGASUS_XLSX_STYLES.rowEvenRight : PEGASUS_XLSX_STYLES.rowOddRight;
+    if (rowKind === "KPI") { stL = PEGASUS_XLSX_STYLES.kpiLeft; stR = PEGASUS_XLSX_STYLES.kpiRight; }
+    else if (rowKind === "FINAL") { stL = PEGASUS_XLSX_STYLES.finalLeft; stR = PEGASUS_XLSX_STYLES.finalRight; }
+    else if (rowKind === "SUB") { stL = PEGASUS_XLSX_STYLES.subtotalLeft; stR = PEGASUS_XLSX_STYLES.subtotalRight; }
+
+    wsCmp[`A${r}`].s = stL;
+    wsCmp[`B${r}`] = { t: "n", f: fB, v: Number(vB.toFixed(2)), z: '"R "#,##0.00', s: stR };
+    wsCmp[`C${r}`] = { t: "n", f: `IFERROR(B${r}/$B$5,0)`, v: rawRev ? vB / rawRev : 0, z: "0.0%", s: stR };
+    wsCmp[`D${r}`] = { t: "n", f: fD, v: Number(vD.toFixed(2)), z: '"R "#,##0.00', s: stR };
+    wsCmp[`E${r}`] = { t: "n", f: `IFERROR(D${r}/$D$5,0)`, v: fin.netTurnover ? vD / fin.netTurnover : 0, z: "0.0%", s: stR };
+    wsCmp[`F${r}`] = { t: "n", f: `D${r}-B${r}`, v: Number((vD - vB).toFixed(2)), z: '"R "#,##0.00', s: stR };
+    wsCmp[`G${r}`].s = stL;
+  });
+
+  wsCmp["!cols"] = [{ wch: 38 }, { wch: 18 }, { wch: 12 }, { wch: 20 }, { wch: 12 }, { wch: 18 }, { wch: 62 }];
+  XLSX.utils.book_append_sheet(wb, wsCmp, "Raw_vs_2026_Comparison");
+
+  const safeTitle = activeReport.name.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_");
+  const outName = `Sabino_Canyon_Spur_2026_PnL_${safeTitle}.xlsx`;
+  XLSX.writeFile(wb, outName);
+  showToast(`Exported Spur Pegasus Styled Excel Workbook: ${outName}`);
+}
+
+function exportOfflineCsv(fin) {
+  let csvLines = ["2026 Spur Account Name,P&L Classification,Amount (ZAR),% Turnover"];
+  COA.forEach(item => {
+    if (isNonPnlSectionRow(item)) return;
+    if (item.code) {
+      const amt = fin.accTotals[item.code] || 0;
+      if (Math.abs(amt) < 0.005) return;
+      const pct = fin.netTurnover ? (amt / fin.netTurnover * 100).toFixed(1) + "%" : "0.0%";
+      csvLines.push(`"${item.name}","${item.group}",${amt.toFixed(2)},"${pct}"`);
+    }
+  });
+  downloadBlob(new Blob([csvLines.join("\n")], { type: "text/csv;charset=utf-8;" }), "Sabino_Canyon_Spur_2026_PnL_Offline.csv");
+}
+
+// ============================================================================
+// 10. EXECUTIVE SPUR PEGASUS PDF EXPORT (CLEAN P&L & MONTH-OVER-MONTH)
+// ============================================================================
+function exportStatementPdf(mode) {
+  const fin = computeFinancials();
+  if (!fin) return;
+
+  const isMom = mode === "MOM";
+  const win = window.open("", "_blank", "width=1120,height=820");
+  if (!win) {
+    alert("Pop-up blocked — please allow pop-ups for this site to generate the PDF.");
+    return;
+  }
+
+  const periodFull = formatFullMonthYear(activeReport.period);
+  const generatedDate = new Date().toLocaleDateString("en-ZA", { year: "numeric", month: "short", day: "numeric" });
+
+  let title = `Sabino Canyon Spur - Income Statement ${periodFull}`.trim();
+  let subtitle = `Generated: ${generatedDate}`;
+  let tableHtml = "";
+
+  if (!isMom) {
+    const subValues = {
+      NET_TURNOVER: fin.netTurnover, TOTAL_COGS: fin.totalCogs, GROSS_PROFIT: fin.grossProfit,
+      TOTAL_LABOUR: fin.totalLabour, PRIME_COST: fin.primeCost, TOTAL_OPEX: fin.totalOpex,
+      CONTROLLABLE_PROFIT: fin.controllableProfit, TOTAL_OCCUPANCY: fin.totalOccupancy,
+      EBITDA: fin.ebitda, TOTAL_BELOW: fin.totalBelow, NET_PROFIT: fin.netProfitBeforeTax
+    };
+    let rowsHtml = "";
+    let stripeIdx = 0;
+    COA.forEach(row => {
+      if (isNonPnlSectionRow(row)) return;
+      if (row.type === "HEADER") {
+        const cleanCat = stripCategoryCodeRange(row.label);
+        rowsHtml += `<tr class="sec"><td colspan="2">${escapeHtml(cleanCat)}</td></tr>`;
+        stripeIdx = 0;
+      } else if (row.code) {
+        if (fin.pilotActive && (row.sec === "REV" || row.sec === "COGS") && row.code !== "4010" && row.code !== "5010") {
+          return;
+        }
+        const amt = fin.accTotals[row.code] || 0;
+        const cnt = fin.accCounts[row.code] || 0;
+        if (Math.abs(amt) < 0.005 && cnt === 0) return;
+        const altCls = (stripeIdx++ % 2 === 1) ? "alt" : "";
+        rowsHtml += `<tr class="${altCls}">
+          <td>${escapeHtml(row.name)}</td>
+          <td class="num">${fmtZar(amt)}</td>
+        </tr>`;
+      } else {
+        const val = subValues[row.key] || 0;
+        const cls = row.type === "FINAL" ? "final" : (row.type === "KPI" ? "kpi" : "sub");
+        rowsHtml += `<tr class="${cls}">
+          <td>${escapeHtml(row.label)}</td>
+          <td class="num">${fmtZar(val)}</td>
+        </tr>`;
+      }
+    });
+    tableHtml = `<table>
+      <thead><tr><th>Account / Category</th><th class="num" style="width:170px;">Amount (ZAR)</th></tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>`;
+  } else {
+    const fyDef = ensureMomFyOptions();
+    const { cols, monthFins } = buildMomColumns(fyDef);
+    const monthCols = cols.filter(c => c.type === "MONTH");
+    const detailMode = document.getElementById("momDetailSelect").value;
+    const pilotToggled = Boolean(
+      (activeReport && activeReport.pilotMode) ||
+      fyDef.months.some(ym => monthFins[ym] && monthFins[ym].fin && monthFins[ym].fin.pilotActive)
+    );
+
+    title = `Sabino Canyon Spur - Month-over-Month Income Statement (${fyDef.label})`;
+    subtitle = "";
+
+    let thHtml = `<tr><th>Account / Category</th>`;
+    monthCols.forEach(c => { thHtml += `<th class="num">${escapeHtml(c.label)}</th>`; });
+    thHtml += `<th class="num">FY YTD</th></tr>`;
+
+    let tbHtml = "";
+    let stripeIdx = 0;
+    COA.forEach(row => {
+      if (isNonPnlSectionRow(row)) return;
+      if (row.type === "HEADER") {
+        const cleanCat = stripCategoryCodeRange(row.label);
+        tbHtml += `<tr class="sec"><td colspan="${monthCols.length + 2}">${escapeHtml(cleanCat)}</td></tr>`;
+        stripeIdx = 0;
+        return;
+      }
+      if (row.code && detailMode === "SUMMARY") return;
+      if (row.code) {
+        if (pilotToggled && (row.sec === "REV" || row.sec === "COGS") && row.code !== "4010" && row.code !== "5010") {
+          return;
+        }
+        const isPilotCore = pilotToggled && (row.code === "4010" || row.code === "5010");
+        const anyNonZero = fyDef.months.some(ym => {
+          const e = monthFins[ym];
+          return e && Math.abs(e.fin.accTotals[row.code] || 0) >= 0.005;
+        });
+        if (!isPilotCore && !anyNonZero) return;
+      }
+      const altCls = row.code && (stripeIdx++ % 2 === 1) ? "alt" : "";
+      const cls = row.type === "FINAL" ? "final" : (row.type === "KPI" ? "kpi" : (row.type === "SUBTOTAL" ? "sub" : altCls));
+      const lbl = row.code ? escapeHtml(row.name) : escapeHtml(row.label);
+      let rHtml = `<tr class="${cls}"><td>${lbl}</td>`;
+      let ytd = 0;
+      monthCols.forEach(col => {
+        if (!col.entry) {
+          rHtml += `<td class="num">&mdash;</td>`;
+        } else {
+          const val = getMetricValueFromFin(col.entry.fin, row);
+          ytd += val;
+          rHtml += `<td class="num">${fmtZar(val)}</td>`;
+        }
+      });
+      rHtml += `<td class="num"><strong>${fmtZar(ytd)}</strong></td></tr>`;
+      tbHtml += rHtml;
+    });
+
+    tableHtml = `<table><thead>${thHtml}</thead><tbody>${tbHtml}</tbody></table>`;
+  }
+
+  const pageCss = isMom
+    ? "@page { size: A4 landscape; margin: 14mm; }"
+    : "@page { size: A4 portrait; margin: 16mm; }";
+  const subHtml = subtitle ? `<p>${escapeHtml(subtitle)}</p>` : "";
+
+  win.document.write(`<!DOCTYPE html><html><head><title>${escapeHtml(title)}</title>
+    <style>
+      ${pageCss}
+      * {
+        box-sizing: border-box;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+        color: #1e293b;
+        font-size: ${isMom ? "8.5px" : "10.5px"};
+        margin: 0;
+        padding: 14px 18px;
+        background: #ffffff;
+      }
+      .hdr {
+        background: #1B365D;
+        color: #ffffff;
+        border-bottom: 4px solid #C8102E;
+        border-radius: 6px 6px 0 0;
+        padding: 12px 16px;
+        margin-bottom: 12px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
+      .hdr h1 {
+        font-size: 16px;
+        font-weight: 800;
+        color: #ffffff;
+        margin: 0;
+        letter-spacing: -0.01em;
+      }
+      .hdr p {
+        font-size: 9.5px;
+        color: #FDE68A;
+        margin: 4px 0 0;
+      }
+      .badge {
+        background: #C8102E;
+        color: #ffffff;
+        border: 1.5px solid #E08A1E;
+        font-weight: 800;
+        padding: 5px 10px;
+        border-radius: 4px;
+        font-size: 9.5px;
+        letter-spacing: 0.05em;
+        white-space: nowrap;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        border: 1px solid #cbd5e1;
+      }
+      th {
+        background: #C8102E;
+        color: #ffffff;
+        text-align: left;
+        padding: 7px 10px;
+        font-size: ${isMom ? "8px" : "10px"};
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        border-bottom: 2px solid #E08A1E;
+      }
+      td {
+        padding: 5.5px 10px;
+        border-bottom: 1px solid #e2e8f0;
+      }
+      tr.alt td {
+        background: #f8fafc;
+      }
+      .num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      tr.sec td {
+        background: #1B365D;
+        color: #ffffff;
+        font-weight: 800;
+        font-size: ${isMom ? "8px" : "9.5px"};
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        padding: 6px 10px;
+        border-left: 4px solid #E08A1E;
+      }
+      tr.sub td {
+        background: #E6ECF5;
+        color: #1B365D;
+        font-weight: 700;
+        border-top: 1px solid #94a3b8;
+        border-bottom: 1px solid #1B365D;
+      }
+      tr.kpi td {
+        background: #FEF3C7;
+        color: #78350F;
+        font-weight: 800;
+        border-top: 1px solid #E08A1E;
+        border-bottom: 2px solid #E08A1E;
+      }
+      tr.final td {
+        background: #C8102E;
+        color: #ffffff;
+        font-weight: 800;
+        font-size: ${isMom ? "9px" : "11px"};
+        border-top: 2px solid #1B365D;
+      }
+    </style></head><body>
+    <div class="hdr">
+      <div>
+        <h1>${escapeHtml(title)}</h1>
+        ${subHtml}
+      </div>
+      <div class="badge">SABINO CANYON SPUR</div>
+    </div>
+    ${tableHtml}
+    <script>window.onload = function() { window.print(); };<\/script>
+  </body></html>`);
+  win.document.close();
+}
+
+// ============================================================================
+// 11. CSV / EXCEL FILE UPLOAD HANDLERS
+// ============================================================================
+function parseCsvTextToGrid(text) {
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') { cell += '"'; i++; }
+      else if (ch === '"') { inQuotes = false; }
+      else { cell += ch; }
+    } else {
+      if (ch === '"') { inQuotes = true; }
+      else if (ch === ",") { row.push(cell); cell = ""; }
+      else if (ch === "\r" && next === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; i++; }
+      else if (ch === "\n" || ch === "\r") { row.push(cell); rows.push(row); row = []; cell = ""; }
+      else { cell += ch; }
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
+function handleUploadedFile(file) {
+  if (!file) return;
+  const ext = file.name.split(".").pop().toLowerCase();
+
+  if (ext === "csv") {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const grid = parseCsvTextToGrid(e.target.result);
+        activeReport = parse2DGridToReport(grid, file.name);
+        autoSaveActiveState();
+        renderAll();
+        showToast(`Loaded "${file.name}" (${activeReport.items.length} lines mapped)`);
+      } catch (err) {
+        alert("CSV Parse Error: " + err.message);
+      }
+    };
+    reader.readAsText(file);
+  } else if (ext === "xlsx" || ext === "xls") {
+    if (typeof XLSX === "undefined") {
+      alert("Excel binary parser requires internet connection to load SheetJS CDN, or save your sheet as .CSV first.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const data = new Uint8Array(e.target.result);
+        const wb = XLSX.read(data, { type: "array" });
+        const firstSheet = wb.Sheets[wb.SheetNames[0]];
+        const grid = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "" });
+        activeReport = parse2DGridToReport(grid, file.name);
+        autoSaveActiveState();
+        renderAll();
+        showToast(`Loaded Excel "${file.name}" (${activeReport.items.length} lines mapped)`);
+      } catch (err) {
+        alert("Excel Parse Error: " + err.message);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  } else {
+    alert("Please upload a .csv, .xlsx, or .xls Management Report.");
+  }
+}
+
+// ============================================================================
+// 12. EVENT LISTENERS & APPLICATION STARTUP
+// ============================================================================
+document.addEventListener("DOMContentLoaded", () => {
+  loadStorage();
+  updateRuleBadge();
+  renderSnapshotDropdown();
+
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById(btn.dataset.tab).classList.add("active");
+    });
+  });
+
+  const fileInput = document.getElementById("fileInput");
+  fileInput.addEventListener("change", (e) => {
+    handleUploadedFile(e.target.files[0]);
+    e.target.value = "";
+  });
+
+  // Global & Dropzone Drag-and-Drop Support across all tabs
+  const dz = document.getElementById("dropzone");
+  window.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    if (dz) dz.classList.add("dragover");
+  });
+  window.addEventListener("dragleave", (e) => {
+    if (e.relatedTarget === null && dz) dz.classList.remove("dragover");
+  });
+  window.addEventListener("drop", (e) => {
+    e.preventDefault();
+    if (dz) dz.classList.remove("dragover");
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+      handleUploadedFile(e.dataTransfer.files[0]);
+    }
+  });
+
+  document.getElementById("reportPeriodInput").addEventListener("change", (e) => {
+    if (!activeReport || !e.target.value) return;
+    activeReport.period = e.target.value;
+    autoSaveActiveState();
+    renderSnapshotDropdown();
+    if (typeof renderMomTab === "function") renderMomTab();
+    showToast(`Assigned reporting period ${activeReport.period}`);
+  });
+
+  // Pilot POS Override Mode Controls (Excl. VAT Turnover, COGS & 7% Base Rent)
+  const chkPilotMode = document.getElementById("chkPilotMode");
+  if (chkPilotMode) {
+    chkPilotMode.addEventListener("change", (e) => {
+      if (!activeReport) return;
+      activeReport.pilotMode = e.target.checked;
+      autoSaveActiveState();
+      renderAll();
+      const rentVal = Number(activeReport.pilotTurnoverExVat || 0) * 0.07;
+      showToast(activeReport.pilotMode
+        ? `Pilot POS Mode ON — Base Rent (7%) auto-set to ${fmtZar(rentVal)}`
+        : "Pilot POS Mode OFF — Using Management Report Income, COGS & Rent");
+    });
+  }
+
+  const pilotTurnoverInput = document.getElementById("pilotTurnoverInput");
+  if (pilotTurnoverInput) {
+    pilotTurnoverInput.addEventListener("focus", function() { this.select(); });
+    pilotTurnoverInput.addEventListener("change", (e) => {
+      if (!activeReport) return;
+      const parsed = parseUserAmount(e.target.value);
+      if (parsed === null) {
+        showToast("Invalid Pilot Turnover amount entered");
+        e.target.value = Number(activeReport.pilotTurnoverExVat || 0).toFixed(2);
+        return;
+      }
+      activeReport.pilotTurnoverExVat = parsed;
+      if (Math.abs(parsed) >= 0.005 && !activeReport.pilotMode) {
+        activeReport.pilotMode = true;
+      }
+      autoSaveActiveState();
+      renderAll();
+      showToast(`Set Pilot Turnover (Excl. VAT) to ${fmtZar(parsed)} — Base Rent (7%) auto-set to ${fmtZar(parsed * 0.07)}`);
+    });
+    pilotTurnoverInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        pilotTurnoverInput.dispatchEvent(new Event("change"));
+        const cogsEl = document.getElementById("pilotCogsInput");
+        if (cogsEl) { cogsEl.focus(); cogsEl.select(); }
+      }
+    });
+  }
+
+  const pilotCogsInput = document.getElementById("pilotCogsInput");
+  if (pilotCogsInput) {
+    pilotCogsInput.addEventListener("focus", function() { this.select(); });
+    pilotCogsInput.addEventListener("change", (e) => {
+      if (!activeReport) return;
+      const parsed = parseUserAmount(e.target.value);
+      if (parsed === null) {
+        showToast("Invalid Pilot Cost of Sales amount entered");
+        e.target.value = Number(activeReport.pilotCogsExVat || 0).toFixed(2);
+        return;
+      }
+      activeReport.pilotCogsExVat = parsed;
+      if (Math.abs(parsed) >= 0.005 && !activeReport.pilotMode) {
+        activeReport.pilotMode = true;
+      }
+      autoSaveActiveState();
+      renderAll();
+      showToast(`Set Pilot Cost of Sales (Excl. VAT) to ${fmtZar(parsed)}`);
+    });
+    pilotCogsInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        pilotCogsInput.dispatchEvent(new Event("change"));
+        pilotCogsInput.blur();
+      }
+    });
+  }
+
+  document.getElementById("btnLoadSample").addEventListener("click", () => {
+    const grid = parseCsvTextToGrid(SAMPLE_CSV_DATA);
+    activeReport = parse2DGridToReport(grid, "Management_Report.csv (Sample)");
+    autoSaveActiveState();
+    renderAll();
+    showToast("Loaded sample Management_Report.csv");
+  });
+
+  document.getElementById("btnSaveSnapshot").addEventListener("click", () => {
+    if (!activeReport) return;
+    const defaultLabel = activeReport.name.replace(/\s*\(Sample\)$/i, "");
+    const label = prompt("Enter a name for this saved monthly snapshot (e.g., '2026-10 October P&L'):", defaultLabel);
+    if (!label) return;
+    const snapId = "snap_" + normKey(label).replace(/[^a-z0-9]/g, "_");
+    activeReport.id = snapId;
+    activeReport.name = label.trim();
+    activeReport.savedAt = new Date().toISOString();
+    savedSnapshots[snapId] = JSON.parse(JSON.stringify(activeReport));
+    persistSnapshots();
+    autoSaveActiveState();
+    renderAll();
+    showToast(`Saved "${activeReport.name}" (${activeReport.period}) to browser localStorage`);
+  });
+
+  document.getElementById("savedReportsSelect").addEventListener("change", (e) => {
+    const id = e.target.value;
+    if (id && savedSnapshots[id]) {
+      activeReport = sanitizeReport(JSON.parse(JSON.stringify(savedSnapshots[id])));
+      localStorage.setItem(LS_KEYS.ACTIVE_ID, id);
+      autoSaveActiveState();
+      renderAll();
+      showToast(`Loaded snapshot: ${activeReport.name}`);
+    }
+  });
+
+  document.getElementById("btnDeleteSnapshot").addEventListener("click", () => {
+    if (!activeReport || !savedSnapshots[activeReport.id]) {
+      showToast("Current report is not saved in snapshots.");
+      return;
+    }
+    if (!confirm(`Delete saved snapshot "${activeReport.name}" from browser storage?`)) return;
+    delete savedSnapshots[activeReport.id];
+    persistSnapshots();
+    const grid = parseCsvTextToGrid(SAMPLE_CSV_DATA);
+    activeReport = parse2DGridToReport(grid, "Management_Report.csv (Sample)");
+    autoSaveActiveState();
+    renderAll();
+    showToast("Snapshot deleted");
+  });
+
+  document.getElementById("chkHideZero").addEventListener("change", () => renderPnlTab(computeFinancials()));
+  document.getElementById("vatModeSelect").addEventListener("change", renderAll);
+  document.getElementById("auditSearch").addEventListener("input", () => renderAuditTab(computeFinancials()));
+  document.getElementById("auditSectionFilter").addEventListener("change", () => renderAuditTab(computeFinancials()));
+  document.getElementById("auditStatusFilter").addEventListener("change", () => renderAuditTab(computeFinancials()));
+  document.getElementById("coaSearch").addEventListener("input", () => renderCoaTab(computeFinancials()));
+  document.getElementById("coaSectionFilter").addEventListener("change", () => renderCoaTab(computeFinancials()));
+
+  // Month-over-Month Controls
+  document.getElementById("momFySelect").addEventListener("change", renderMomTab);
+  document.getElementById("momDetailSelect").addEventListener("change", renderMomTab);
+  document.getElementById("chkMomShowPct").addEventListener("change", renderMomTab);
+  document.getElementById("btnExportMomXlsx").addEventListener("click", exportMomWorkbook);
+  const btnMomPdf = document.getElementById("btnExportMomPdf");
+  if (btnMomPdf) btnMomPdf.addEventListener("click", () => exportStatementPdf("MOM"));
+
+  // Split Modal Listeners
+  const splitBackdrop = document.getElementById("splitModalBackdrop");
+  document.getElementById("btnCloseSplitModal").addEventListener("click", () => splitBackdrop.classList.remove("open"));
+  document.getElementById("btnCancelSplit").addEventListener("click", () => splitBackdrop.classList.remove("open"));
+  splitBackdrop.addEventListener("click", (e) => { if (e.target === splitBackdrop) splitBackdrop.classList.remove("open"); });
+  document.getElementById("btnAddSplitSubRow").addEventListener("click", () => {
+    const parent = activeReport.items.find(x => x.id === activeSplitParentId);
+    splitDraftRows.push({
+      vendor: parent ? `${parent.vendor} — Split ${splitDraftRows.length + 1}` : "Split Line",
+      amount: 0,
+      code: "7210"
+    });
+    renderSplitModal();
+  });
+  document.getElementById("btnApplySplitTemplate").addEventListener("click", () => {
+    const tplId = document.getElementById("splitTemplateSelect").value;
+    if (!tplId) { showToast("Select a saved split template first"); return; }
+    applyTemplateToDraft(tplId);
+  });
+  document.getElementById("btnDeleteSplitTemplate").addEventListener("click", () => {
+    const tplId = document.getElementById("splitTemplateSelect").value;
+    if (!tplId || !splitTemplates[tplId]) { showToast("Select a saved split template to delete"); return; }
+    const name = splitTemplates[tplId].name;
+    if (!confirm(`Delete saved split template "${name}"?`)) return;
+    delete splitTemplates[tplId];
+    persistSplitTemplates();
+    renderSplitTemplatesDropdown("");
+    document.getElementById("splitTemplateLoadedHint").textContent = "";
+    renderAuditTab(computeFinancials());
+    showToast(`Deleted split template "${name}"`);
+  });
+  document.getElementById("btnSaveSplitTemplate").addEventListener("click", saveCurrentSplitAsTemplate);
+  document.getElementById("btnConfirmSplit").addEventListener("click", applySplitModal);
+
+  // Add Line Modal Listeners
+  const addBackdrop = document.getElementById("addLineModalBackdrop");
+  document.getElementById("btnOpenAddLine").addEventListener("click", openAddLineModal);
+  document.getElementById("btnCloseAddModal").addEventListener("click", () => addBackdrop.classList.remove("open"));
+  document.getElementById("btnCancelAddLine").addEventListener("click", () => addBackdrop.classList.remove("open"));
+  addBackdrop.addEventListener("click", (e) => { if (e.target === addBackdrop) addBackdrop.classList.remove("open"); });
+  document.getElementById("btnConfirmAddLine").addEventListener("click", confirmAddNewLine);
+
+  // Export Excel & PDF
+  document.getElementById("btnExportXlsx").addEventListener("click", exportThreeTabWorkbook);
+  const btnPnlPdf = document.getElementById("btnExportPdf");
+  if (btnPnlPdf) btnPnlPdf.addEventListener("click", () => exportStatementPdf("PNL"));
+
+  // Rules & Templates Modal
+  const modal = document.getElementById("rulesModalBackdrop");
+  document.getElementById("btnRulesModal").addEventListener("click", () => {
+    renderRulesModalTable();
+    modal.classList.add("open");
+  });
+  document.getElementById("btnCloseModal").addEventListener("click", () => modal.classList.remove("open"));
+  modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
+
+  document.getElementById("btnExportJson").addEventListener("click", () => {
+    const payload = { exportedAt: new Date().toISOString(), customRules, splitTemplates, savedSnapshots, momSlotOverrides };
+    downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }), "Sabino_Canyon_Spur_PnL_Backup.json");
+  });
+
+  document.getElementById("jsonImportInput").addEventListener("change", (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const parsed = JSON.parse(ev.target.result);
+        if (parsed.customRules) {
+          Object.keys(parsed.customRules).forEach(k => {
+            if (parsed.customRules[k] && parsed.customRules[k].code) {
+              parsed.customRules[k].code = migrateLegacyCode(parsed.customRules[k].code);
+            }
+          });
+          customRules = { ...customRules, ...parsed.customRules };
+        }
+        if (parsed.splitTemplates) {
+          Object.values(parsed.splitTemplates).forEach(tpl => {
+            if (tpl && Array.isArray(tpl.rows)) {
+              tpl.rows.forEach(r => { r.code = migrateLegacyCode(r.code); });
+            }
+          });
+          splitTemplates = { ...splitTemplates, ...parsed.splitTemplates };
+        }
+        if (parsed.savedSnapshots) {
+          Object.keys(parsed.savedSnapshots).forEach(id => sanitizeReport(parsed.savedSnapshots[id]));
+          savedSnapshots = { ...savedSnapshots, ...parsed.savedSnapshots };
+        }
+        if (parsed.momSlotOverrides) {
+          momSlotOverrides = { ...momSlotOverrides, ...parsed.momSlotOverrides };
+        }
+        persistRules();
+        persistSplitTemplates();
+        persistSnapshots();
+        persistMomOverrides();
+        renderRulesModalTable();
+        renderAll();
+        showToast("Backup restored successfully!");
+      } catch (err) {
+        alert("Invalid JSON backup file.");
+      }
+    };
+    reader.readAsText(f);
+    e.target.value = "";
+  });
+
+  document.getElementById("btnResetRules").addEventListener("click", () => {
+    if (!confirm("Reset all custom vendor overrides back to defaults?")) return;
+    customRules = {};
+    persistRules();
+    renderRulesModalTable();
+    renderAll();
+    showToast("Custom vendor rules cleared");
+  });
+
+  // Automatically categorize all GL <select> dropdowns whenever tables or modals render
+  let glObserverScheduled = false;
+  const glObserver = new MutationObserver(() => {
+    if (glObserverScheduled) return;
+    glObserverScheduled = true;
+    requestAnimationFrame(() => {
+      glObserverScheduled = false;
+      categorizeAllGlDropdowns(document);
+    });
+  });
+  glObserver.observe(document.body, { childList: true, subtree: true });
+
+  // Boot initial state
+  let booted = false;
+  try {
+    const draftRaw = localStorage.getItem(LS_KEYS.WORKING_DRAFT);
+    if (draftRaw) {
+      const parsedDraft = JSON.parse(draftRaw);
+      if (parsedDraft && Array.isArray(parsedDraft.items) && parsedDraft.items.length > 0) {
+        activeReport = sanitizeReport(parsedDraft);
+        booted = true;
+      }
+    }
+  } catch (e) { console.warn("Could not restore working draft", e); }
+
+  if (!booted) {
+    const lastId = localStorage.getItem(LS_KEYS.ACTIVE_ID);
+    if (lastId && savedSnapshots[lastId]) {
+      activeReport = sanitizeReport(JSON.parse(JSON.stringify(savedSnapshots[lastId])));
+    } else {
+      const grid = parseCsvTextToGrid(SAMPLE_CSV_DATA);
+      activeReport = parse2DGridToReport(grid, "Management_Report.csv (Sample)");
+    }
+  }
+  autoSaveActiveState();
+  renderAll();
+  categorizeAllGlDropdowns(document);
+});
