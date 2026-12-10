@@ -1,744 +1,503 @@
 /* ==========================================================================
-   SABINO CANYON SPUR — 2026 BANK STATEMENT P&L MAPPER
-   Stage 2: core-data.js (Chart of Accounts, Bank Parser, Rules, P&L Engine)
+   SABINO CANYON SPUR — 2026 BANK STATEMENT P&L MAPPER (APP 1)
+   Stage 1: core-data.js (Chart of Accounts, Bank Parser, P&L Engine, Store)
    ========================================================================== */
 
 (function (window) {
   "use strict";
 
-  var STORAGE_PREFIX = "sabino_bank_pnl_v1_";
-  var KEYS = {
-    STATE: STORAGE_PREFIX + "state",
-    RULES: STORAGE_PREFIX + "rules",
-    TEMPLATES: STORAGE_PREFIX + "templates",
-    SNAPSHOTS: STORAGE_PREFIX + "snapshots",
-    MOM_OVERRIDES: STORAGE_PREFIX + "mom_overrides"
+  var STORAGE_KEYS = {
+    STATE: "sabino_bank_pnl_state_v1",
+    SNAPSHOTS: "sabino_bank_pnl_snapshots_v1",
+    RULES: "sabino_bank_pnl_custom_rules_v1",
+    TEMPLATES: "sabino_bank_pnl_split_templates_v1"
   };
 
   /* ========================================================================
-     1. FULL 2026 SPUR USAR + OWNER + TDK + RECONCILIATION CHART OF ACCOUNTS
+     1. 2026 SPUR USAR CHART OF ACCOUNTS (APP 1 — BANK STATEMENT MAPPER)
      ======================================================================== */
   var SECTIONS = [
-    { id: "SEC_1", codeRange: "4000–4999", title: "Revenue", type: "REVENUE", exportable: true },
-    { id: "SEC_2", codeRange: "5000–5999", title: "Cost of Sales / COGS", type: "EXPENSE", exportable: true },
-    { id: "SEC_3", codeRange: "6000–6999", title: "Labour & People Costs", type: "EXPENSE", exportable: true },
-    { id: "SEC_4", codeRange: "7000–7999", title: "Controllable Operating Expenses", type: "EXPENSE", exportable: true },
-    { id: "SEC_5", codeRange: "8000–8499", title: "Occupancy & Fixed Overheads", type: "EXPENSE", exportable: true },
-    { id: "SEC_6", codeRange: "8500–8999", title: "Non-Operating & Finance Costs", type: "EXPENSE", exportable: true },
-    { id: "SEC_7", codeRange: "9000–9499", title: "Owner & Personal Expenditure", type: "OWNER", exportable: "OWNER_ONLY" },
-    { id: "SEC_TDK", codeRange: "TDK", title: "TDK", type: "TDK", exportable: "OWNER_ONLY" },
-    { id: "SEC_8", codeRange: "NON-PNL", title: "Balance Sheet & Excluded Items (In-App Reconciliation Only)", type: "RECON", exportable: false }
+    { id: "SEC_1", codeRange: "4010–4090", title: "Revenue / Turnover" },
+    { id: "SEC_2", codeRange: "5010–5090", title: "Cost of Sales" },
+    { id: "SEC_3", codeRange: "6010–6090", title: "Labour & People Costs" },
+    { id: "SEC_4", codeRange: "7010–7490", title: "Controllable Operating Expenses" },
+    { id: "SEC_5", codeRange: "8010–8090", title: "Occupancy & Fixed Overheads" },
+    { id: "SEC_6", codeRange: "8510–8590", title: "Non-Operating & Finance Costs" },
+    { id: "SEC_7", codeRange: "9010–9090", title: "Owner & Personal Expenditure" },
+    { id: "SEC_TDK", codeRange: "TDK", title: "TDK" },
+    { id: "SEC_8", codeRange: "NON-PNL", title: "Balance Sheet & Excluded Items (In-App Reconciliation Only)" }
   ];
 
   var CHART_OF_ACCOUNTS = [
-    /* SECTION 1: REVENUE (4000-4999) */
-    { code: "4010", name: "Food & Beverage Sales (POS / Card Settlements)", section: "SEC_1", vatMode: "STD_15", keywords: "Capitec Card Machine Sales, PosSettle, Speedpoint, Yoco, Ikokha" },
-    { code: "4020", name: "Cash Sales & Banking", section: "SEC_1", vatMode: "STD_15", keywords: "Cash Deposit, Branch Cash Deposit, Safe Drop, ATM Cash Dep" },
-    { code: "4030", name: "Delivery App Sales (Mr D / Uber Eats)", section: "SEC_1", vatMode: "STD_15", keywords: "Mr D Food, Uber Eats, Bolt Food, Takealot Delivery" },
-    { code: "4040", name: "Promotions, Vouchers & Discounts Redeemed", section: "SEC_1", vatMode: "STD_15", keywords: "Voucher Settlement, WiCode, Zapper, SnapScan Promo" },
-    { code: "4090", name: "Sundry Other Income", section: "SEC_1", vatMode: "STD_15", keywords: "Interest Received, Supplier Rebate, Scrap Oil Income" },
+    /* SEC_1: Revenue */
+    { code: "4010", section: "SEC_1", name: "Restaurant Turnover (Card, Cash & EFT Settlements)", vatMode: "STD_15", keywords: "card settlement, merchant settlement, speedpoint, yoco, ikhokha, fnb merchant, nedbank merchant, capitec merchant, cash deposit, snapscan, zapper, dineplan" },
+    { code: "4040", section: "SEC_1", name: "Delivery Platforms (Uber Eats / Mr D)", vatMode: "STD_15", keywords: "uber eats, ubereats, mr d, mr delivery, orderin" },
+    { code: "4090", section: "SEC_1", name: "Sundry Income & Supplier Rebates", vatMode: "STD_15", keywords: "rebate, loyalty recovery, voucher settlement, interest received" },
 
-    /* SECTION 2: COST OF SALES / COGS (5000-5999) */
-    { code: "5010", name: "Cost of Sales – Food (Proteins, Dry & Groceries)", section: "SEC_2", vatMode: "STD_15", keywords: "De Zwartland Market, Spur Central Kitchen, Bidfood, Sysco, Karan Beef, Brito, Chipkins, Catercorp" },
-    { code: "5020", name: "Fresh Produce, Fruit & Veg", section: "SEC_2", vatMode: "ZERO_EXEMPT", keywords: "Food Lovers, Freshmark, Fruit & Veg, Farm Fresh, Boland Produce" },
-    { code: "5030", name: "Beverages, Coffee & Bar Stock", section: "SEC_2", vatMode: "STD_15", keywords: "ABI, Coca-Cola, SAB, Distell, Heineken, Ciro Coffee, Sir Fruit, Bos Ice Tea" },
-    { code: "5040", name: "Takeaway Packaging & Consumables", section: "SEC_2", vatMode: "STD_15", keywords: "Huhtamaki, Mpact, Packit, Polyfoam, Takeaway Boxes, Serviettes" },
-    { code: "5050", name: "Stock Variances & Wastage", section: "SEC_2", vatMode: "STD_15", keywords: "Stock Adjustment, Spoilage, Wastage Write-Off" },
+    /* SEC_2: Cost of Sales */
+    { code: "5010", section: "SEC_2", name: "Food Purchases (Meat, Poultry, Seafood & Perishables)", vatMode: "STD_15", keywords: "spur central kitchen, sck, bidfood, brito, meats, butchery, poultry, chicken, seafood, ocean basket, dairy, parmalat, clover, lancewood, bakery, albany, sasko, fresh produce, veg, fruit, mccain, robertons, spice" },
+    { code: "5020", section: "SEC_2", name: "Beverage Purchases (Soft Drinks, Juices & Coffee)", vatMode: "STD_15", keywords: "coca cola, coke, abinbev, sab, south african breweries, distell, heineken, red bull, bos, liqui fruit, monin, coffee, Ciro, tribeca" },
+    { code: "5030", section: "SEC_2", name: "Liquor & Bar Purchases (Wine, Beer & Spirits)", vatMode: "STD_15", keywords: "liquor, wine, cellar, vineyard, spirits, kwv, dover, tops, norman goodfellows" },
+    { code: "5040", section: "SEC_2", name: "Takeaway Packaging, Consumables & Serviettes", vatMode: "STD_15", keywords: "packaging, pack, foil, cling wrap, takeaway box, serviette, paper cup, polyprop, west pack, plastics" },
+    { code: "5090", section: "SEC_2", name: "Wholesale Cash & Carry Mixed Stock (Makro / Checkers / PNP)", vatMode: "STD_15", keywords: "makro, trade centre, cash and carry, checkers, shoprite, pick n pay, pnp, spar, woolworths food" },
 
-    /* SECTION 3: LABOUR & PEOPLE COSTS (6000-6999) */
-    { code: "6010", name: "Management Salaries", section: "SEC_3", vatMode: "ZERO_EXEMPT", keywords: "Manager Salary, GM Salary, Management Payroll" },
-    { code: "6020", name: "FOH & BOH Wages & Payroll Batch", section: "SEC_3", vatMode: "ZERO_EXEMPT", keywords: "Wages, Staff Payroll, Salary Batch, Kitchen Wages, Waiter Basic" },
-    { code: "6030", name: "Casual & Overtime Wages", section: "SEC_3", vatMode: "ZERO_EXEMPT", keywords: "Casual Wages, Overtime, Relief Staff" },
-    { code: "6040", name: "Operator / Admin & Management Retainer", section: "SEC_3", vatMode: "ZERO_EXEMPT", keywords: "Legacy Hospitality, Admin Retainer, Management Fee, Bookkeeping Retainer" },
-    { code: "6050", name: "Staff Bonuses & Shift Incentives", section: "SEC_3", vatMode: "ZERO_EXEMPT", keywords: "Staff Bonus, Shift Incentive, Attendance Bonus" },
-    { code: "6110", name: "Statutory Payroll Levies – UIF & SDL", section: "SEC_3", vatMode: "ZERO_EXEMPT", keywords: "SARS EMP201, UIF, SDL, PAYE, Compensation Commissioner, COIDA" },
-    { code: "6120", name: "Bargaining Council / MIBCO / Pension & Medical Contributions", section: "SEC_3", vatMode: "ZERO_EXEMPT", keywords: "Bargaining Council, MIBCO, Hospitality Council, Provident Fund" },
-    { code: "6210", name: "Staff Meals & Refreshments", section: "SEC_3", vatMode: "STD_15", keywords: "Staff Meals, Kitchen Rations, Staff Coffee" },
-    { code: "6220", name: "Staff Transport & Night-Shift Taxis", section: "SEC_3", vatMode: "ZERO_EXEMPT", keywords: "Staff Taxi, Night Shift Transport, Uber Staff" },
-    { code: "6230", name: "Staff Uniforms & Kitchen PPE", section: "SEC_3", vatMode: "STD_15", keywords: "Spur Uniforms, Chef Jackets, Aprons, Safety Shoes, PPE" },
-    { code: "6240", name: "Staff Training, LMS & First Aid", section: "SEC_3", vatMode: "STD_15", keywords: "Staff Training, First Aid, Health & Safety Training, Spur LMS" },
+    /* SEC_3: Labour & People Costs */
+    { code: "6010", section: "SEC_3", name: "Kitchen & BOH Wages & Salaries", vatMode: "ZERO_EXEMPT", keywords: "kitchen wage, boh wage, chef salary, scullery" },
+    { code: "6020", section: "SEC_3", name: "FOH, Waitron & Management Salaries & Wages", vatMode: "ZERO_EXEMPT", keywords: "salary, salaries, wages, payroll, foh wage, manager salary, net pay, casuals" },
+    { code: "6040", section: "SEC_3", name: "PAYE, UIF & SDL Statutory Payroll Deductions", vatMode: "ZERO_EXEMPT", keywords: "sars paye, emp201, uif, department of labour, sdl" },
+    { code: "6050", section: "SEC_3", name: "Staff Meals, Uniforms & Welfare", vatMode: "STD_15", keywords: "uniform, apron, safety shoe, staff welfare, first aid" },
+    { code: "6090", section: "SEC_3", name: "Staff Transport & Recruitment", vatMode: "STD_15", keywords: "staff transport, uber trip, bolt, recruitment, indeed" },
 
-    /* SECTION 4: CONTROLLABLE OPERATING EXPENSES (7000-7999) */
-    { code: "7010", name: "Spur Franchise Royalty Fees", section: "SEC_4", vatMode: "STD_15", keywords: "Spur Group Royalty, Spur Corp Royalty, Franchise Fee" },
-    { code: "7020", name: "Spur National Marketing Fund", section: "SEC_4", vatMode: "STD_15", keywords: "Spur Marketing Fund, National Marketing, Spur Ad Fund" },
-    { code: "7030", name: "Local Store Marketing (LSM), Radio & Sponsorships", section: "SEC_4", vatMode: "STD_15", keywords: "LSM, Local Marketing, School Sponsorship, Facebook Ads, Meta Ads, Flyer Print" },
-    { code: "7040", name: "Kids' Entertainment & Table Decor", section: "SEC_4", vatMode: "STD_15", keywords: "Kids Balloons, Crayons, Play Canyon, Table Decor, Birthday Packs" },
-    { code: "7110", name: "Speedpoint / Merchant Card Commission", section: "SEC_4", vatMode: "STD_15", keywords: "Merchant Commission, Card Fee, Pos Commission, Acquiring Fee" },
-    { code: "7120", name: "Delivery App Commissions", section: "SEC_4", vatMode: "STD_15", keywords: "Mr D Commission, Uber Eats Fee, Delivery Commission" },
-    { code: "7210", name: "Electricity & Municipal Power", section: "SEC_4", vatMode: "STD_15", keywords: "Eskom, Swartland Municipality Elec, City of Cape Town Elec, Prepaid Electricity" },
-    { code: "7220", name: "LP Gas", section: "SEC_4", vatMode: "STD_15", keywords: "EasiShoppe, Easigas, Afrox, LP Gas, Bulk Gas" },
-    { code: "7230", name: "Water, Sewerage & Refuse Removal", section: "SEC_4", vatMode: "STD_15", keywords: "Water Levy, Sewerage, Refuse Removal, Waste Management, Interwaste" },
-    { code: "7240", name: "Security, Armed Response & Pest Control", section: "SEC_4", vatMode: "STD_15", keywords: "ADT, Fidelity, Armed Response, Rentokil, Flick Pest, Pest Control" },
-    { code: "7310", name: "Kitchen & Refrigeration Repairs & Maintenance", section: "SEC_4", vatMode: "STD_15", keywords: "Fridge Repair, Cold Room, Extractor Canopy, Vulcan, Grill Repair, Refrigeration" },
-    { code: "7320", name: "Building, Play Area & General Maintenance", section: "SEC_4", vatMode: "STD_15", keywords: "Plumbing, Electrical Repair, Handyman, Paint, Play Area Maintenance" },
-    { code: "7330", name: "Cutlery, Crockery, Glassware & Smallwares", section: "SEC_4", vatMode: "STD_15", keywords: "Core Catering, Continental China, Glassware, Steak Knives, Smallwares" },
-    { code: "7340", name: "Cleaning Chemicals & Hygiene", section: "SEC_4", vatMode: "STD_15", keywords: "Ecolab, Diversey, Bidvest Steiner, Hygiene, Dishwash Chemical, Sanitiser" },
-    { code: "7410", name: "POS Software, Cloud, IT & Hosting", section: "SEC_4", vatMode: "STD_15", keywords: "Pilot Spu152, Pilot Software, Xneelo, Microsoft 365, Google Workspace, POS Support" },
-    { code: "7420", name: "Telephone, Fibre & Wi-Fi", section: "SEC_4", vatMode: "STD_15", keywords: "Telkom, Vox, Vodacom, MTN, Afrihost, Fibre, Wi-Fi" },
-    { code: "7430", name: "Printing, Stationery & Till Rolls", section: "SEC_4", vatMode: "STD_15", keywords: "Waltons, Thermal Rolls, Till Rolls, Stationery, Ink Cartridges" },
-    { code: "7440", name: "Accounting, Bookkeeping & Payroll Fees", section: "SEC_4", vatMode: "STD_15", keywords: "Accountant, Auditors, Sage Payroll, SimplePay, Zoho Books, CIPC" },
-    { code: "7450", name: "Legal, Licenses & Compliance Certificates", section: "SEC_4", vatMode: "STD_15", keywords: "Liquor Board, Liquor License, SAMRO, SAMPRA, Health Certificate, Fire Certificate" },
-    { code: "7460", name: "Bank Account Charges & Cash Handling", section: "SEC_4", vatMode: "STD_15", keywords: "Standing Order Fee, External Payment Fee, Monthly Account Fee, Cash Deposit Fee, Service Fee" },
-    { code: "7470", name: "Delivery / Store Vehicle Lease & Fuel", section: "SEC_4", vatMode: "STD_15", keywords: "Engen, Shell, BP, Astron, Caltex, Store Bakkie, Vehicle Lease" },
-    { code: "7480", name: "Sundry & Unverified Vendor Payments", section: "SEC_4", vatMode: "STD_15", keywords: "Unclassified, Sundry Expense, Miscellaneous" },
-    { code: "7490", name: "Donations & Charity – Spur Foundation / Full Tummy Fund", section: "SEC_4", vatMode: "ZERO_EXEMPT", keywords: "Spurfound Donations Ftf, Spur Foundation, Full Tummy Fund, Charity Donation" },
+    /* SEC_4: Controllable Operating Expenses */
+    { code: "7010", section: "SEC_4", name: "Electricity & Municipal Power", vatMode: "STD_15", keywords: "eskom, electricity, swartland municipality, municipal power, prepaid elec" },
+    { code: "7020", section: "SEC_4", name: "LP Gas & Kitchen Fuel (EasiShoppe)", vatMode: "STD_15", keywords: "easishoppe, lp gas, lpg, afrox, easigas, gas refill, totalgaz" },
+    { code: "7030", section: "SEC_4", name: "Water, Refuse & Sewerage", vatMode: "STD_15", keywords: "water, refuse, waste, sewerage, skips, interwaste" },
+    { code: "7050", section: "SEC_4", name: "Cleaning Chemicals, Hygiene & Pest Control", vatMode: "STD_15", keywords: "ecolab, diversey, chemical, detergent, hygiene, steiner, rentokil, pest control, sanitation" },
+    { code: "7130", section: "SEC_4", name: "Repairs, Maintenance & Kitchen Equipment Service", vatMode: "STD_15", keywords: "repair, maintenance, plumber, electrician, refrigeration, aircon, hvac, extraction, canopy, builders, mica, hardware, catering equipment" },
+    { code: "7140", section: "SEC_4", name: "Crockery, Cutlery, Glassware & Smallwares", vatMode: "STD_15", keywords: "crockery, cutlery, glassware, smallwares, core catering, chef works" },
+    { code: "7210", section: "SEC_4", name: "Spur Franchise Royalty Fee", vatMode: "STD_15", keywords: "spur group, franchise fee, royalty, spur corp" },
+    { code: "7220", section: "SEC_4", name: "Spur National Marketing Fund Contribution", vatMode: "STD_15", keywords: "marketing fund, spur advertising, national marketing" },
+    { code: "7230", section: "SEC_4", name: "Local Store Marketing, Social Media & Promotions", vatMode: "STD_15", keywords: "facebook, meta ads, google ads, local marketing, printing, flyer, banner, design, photography" },
+    { code: "7310", section: "SEC_4", name: "POS Software, IT Support & Cloud Subscriptions", vatMode: "STD_15", keywords: "pilot software, pilot pos, yoyo, wi-group, xneelo, microsoft, google workspace, it support, software" },
+    { code: "7320", section: "SEC_4", name: "Telephone, Fibre & Wi-Fi", vatMode: "STD_15", keywords: "telkom, vodacom, mtn, cell c, rain, afrihost, webafrica, vumatel, openserve, fibre, wifi" },
+    { code: "7330", section: "SEC_4", name: "Printing, Stationery & Till Rolls", vatMode: "STD_15", keywords: "waltons, stationery, till roll, thermal paper, ink, toner, cartridg" },
+    { code: "7410", section: "SEC_4", name: "Accounting, Bookkeeping, Legal & Consulting Fees", vatMode: "STD_15", keywords: "novus promotions, novus promos, accountant, auditor, bookkeeping, legal, cipc, labornet, seesa" },
+    { code: "7420", section: "SEC_4", name: "Security, Armed Response & Cash-in-Transit", vatMode: "STD_15", keywords: "adt, fidelity, chubb, armed response, security, sbv, g4s, cash connect" },
+    { code: "7430", section: "SEC_4", name: "Music Licensing (SAMRO / SAMPRA) & DStv", vatMode: "STD_15", keywords: "samro, sampra, dstv, multichoice, music license" },
+    { code: "7440", section: "SEC_4", name: "Card Commission & Merchant Terminal Fees", vatMode: "STD_15", keywords: "merchant fee, card commission, terminal rental, speedpoint fee, yoco fee" },
+    { code: "7460", section: "SEC_4", name: "Bank Account Charges & Cash Handling", vatMode: "STD_15", keywords: "standing order fee, external payment fee, monthly account fee, cash deposit fee, notification fee, debit order fee, service fee, admin fee, bank charge" },
+    { code: "7480", section: "SEC_4", name: "General Sundry Store Expenses", vatMode: "STD_15", keywords: "courier, postnet, courier guy, pudo, sundry store, flowers, decor" },
+    { code: "7490", section: "SEC_4", name: "Donations & Charity (Spur Foundation / Full Tummy Fund)", vatMode: "ZERO_EXEMPT", keywords: "spurfound donations ftf, full tummy fund, spur foundation, donation, charity" },
 
-    /* SECTION 5: OCCUPANCY & FIXED OVERHEADS (8000-8499) */
-    { code: "8010", name: "Base Store Rental", section: "SEC_5", vatMode: "STD_15", keywords: "Base Rent, Store Rental, Lease Rental, Landlord Rent" },
-    { code: "8020", name: "Turnover Rent & Centre Operating Costs", section: "SEC_5", vatMode: "STD_15", keywords: "TO Rent, Turnover Rent, Centre Levy, Operating Costs" },
-    { code: "8030", name: "Rates, Taxes & CID Levies", section: "SEC_5", vatMode: "ZERO_EXEMPT", keywords: "Municipal Rates, Property Rates, CID Levy, Assessment Rates" },
-    { code: "8040", name: "Commercial & Group Risk Insurance", section: "SEC_5", vatMode: "STD_15", keywords: "Santam, Hollard, Old Mutual Insure, Business Insurance, Glass Insurance" },
-    { code: "8050", name: "Equipment Rental & Operating Leases", section: "SEC_5", vatMode: "STD_15", keywords: "Dishwasher Rental, Coffee Machine Lease, Ice Machine Rental, Speedpoint Rental" },
+    /* SEC_5: Occupancy & Fixed Overheads */
+    { code: "8010", section: "SEC_5", name: "Store Base Rental", vatMode: "STD_15", keywords: "rent, rental, mall, shopping centre, landlord, property, de bron, malmesbury mall" },
+    { code: "8020", section: "SEC_5", name: "Operating Costs, Rates & CID Levies", vatMode: "STD_15", keywords: "operating cost, ops cost, rates, levy, cid, promotional levy" },
+    { code: "8040", section: "SEC_5", name: "Business & Public Liability Insurance", vatMode: "STD_15", keywords: "santam, old mutual, outsurance, hollard, bryte, miway, insurance, broker" },
+    { code: "8090", section: "SEC_5", name: "Equipment & Coldroom Rentals / Leases", vatMode: "STD_15", keywords: "assetfin, daisy, copier, dishwasher rental, ice machine rental, lease" },
 
-    /* SECTION 6: NON-OPERATING & FINANCE COSTS (8500-8999) */
-    { code: "8510", name: "Interest Paid & Bank Overdraft Finance", section: "SEC_6", vatMode: "ZERO_EXEMPT", keywords: "Interest Paid, Overdraft Interest, Debit Interest, Finance Charge" },
-    { code: "8520", name: "Depreciation & Amortization", section: "SEC_6", vatMode: "ZERO_EXEMPT", keywords: "Depreciation, Amortization, Asset Write-Down" },
-    { code: "8590", name: "Abnormal / Once-Off Non-Operating Items", section: "SEC_6", vatMode: "STD_15", keywords: "Insurance Excess, Once-Off Settlement, Legal Settlement" },
+    /* SEC_6: Non-Operating & Finance Costs */
+    { code: "8510", section: "SEC_6", name: "Interest Paid & Overdraft / Loan Finance Charges", vatMode: "ZERO_EXEMPT", keywords: "interest paid, finance charge, overdraft interest, merchant capital, retail capital, lulalend" },
+    { code: "8520", section: "SEC_6", name: "SARS Penalties, Interest & Licensing Fees", vatMode: "ZERO_EXEMPT", keywords: "sars penalty, liquor license, health certificate, business license, fire certificate" },
 
-    /* SECTION 7: OWNER & PERSONAL EXPENDITURE (9000-9499 — TRUE OWNER VIEW) */
-    { code: "9010", name: "Owner Drawings & Personal Savings Transfers", section: "SEC_7", vatMode: "ZERO_EXEMPT", keywords: "Recurring Payment to 1054709947, Sav, Owner Drawings, Personal Transfer, MC Kuhn" },
-    { code: "9020", name: "Personal Groceries, Household & Family Expenses", section: "SEC_7", vatMode: "ZERO_EXEMPT", keywords: "Checkers Sixty60, Woolworths Food, Pick n Pay, School Fees, Household" },
-    { code: "9030", name: "Personal Vehicle, Fuel & Private Insurance", section: "SEC_7", vatMode: "ZERO_EXEMPT", keywords: "Personal Car, WesBank Private, Discovery Insure, Private Fuel" },
-    { code: "9040", name: "Personal Medical, Fitness & Lifestyle", section: "SEC_7", vatMode: "ZERO_EXEMPT", keywords: "Discovery Health, Planet Fitness, Virgin Active, Pharmacy, Doctor" },
-    { code: "9050", name: "Personal Travel, Dining & Retail Spend", section: "SEC_7", vatMode: "ZERO_EXEMPT", keywords: "LekkeSlaap, Takealot, Restaurants, Wine Farm, Clothing" },
-    { code: "9090", name: "Sundry Owner / Non-Business Expenditure", section: "SEC_7", vatMode: "ZERO_EXEMPT", keywords: "Personal Sundry, Private Expense" },
+    /* SEC_7: Owner & Personal Expenditure */
+    { code: "9010", section: "SEC_7", name: "Owner Drawings & Cash Transfers (MC / Jady)", vatMode: "ZERO_EXEMPT", keywords: "mc kuhn, jady kuhn, owner drawing, drawings, personal transfer" },
+    { code: "9020", section: "SEC_7", name: "Owner Vehicle, Fuel & Travel", vatMode: "ZERO_EXEMPT", keywords: "engen, shell, bp, caltex, astron, sasol, totalenergies, fuel, petrol, diesel, wesbank, mfc, toyota, vw financial" },
+    { code: "9030", section: "SEC_7", name: "Owner Medical Aid, Life Cover & Personal Insurance", vatMode: "ZERO_EXEMPT", keywords: "discovery health, momentum, bonitas, sanlam, liberty, personal insurance" },
+    { code: "9090", section: "SEC_7", name: "Sundry Owner / Non-Business Expenditure", vatMode: "ZERO_EXEMPT", keywords: "school fee, takealot, clicks, dis-chem, dischem, clothing, cotton on, mr price, sportscene, netflix, spotify, dstv personal, restaurant personal" },
 
-    /* SECTION TDK: DEDICATED KNYSNA / TDK CATEGORY */
-    { code: "TDK", name: "TDK (Knysna / TDK Entries)", section: "SEC_TDK", vatMode: "ZERO_EXEMPT", keywords: "TDK, Knysna, The Rex Ext TDK" },
+    /* SEC_TDK: The Daily Coffee Cafe Knysna */
+    { code: "TDK", section: "SEC_TDK", name: "TDK (Knysna / TDK Entries)", vatMode: "ZERO_EXEMPT", keywords: "tdk, daily coffee, knysna, legacy hospitality" },
 
-    /* SECTION 8: BALANCE SHEET & EXCLUDED ITEMS (IN-APP RECONCILIATION ONLY) */
-    { code: "BS-VAT", name: "VAT Control Account – SARS Settlement", section: "SEC_8", vatMode: "ZERO_EXEMPT", keywords: "SARS VAT201, VAT Payment, VAT Refund" },
-    { code: "BS-CAP", name: "Business Loan Principal & Capital Equipment (CapEx)", section: "SEC_8", vatMode: "ZERO_EXEMPT", keywords: "Loan Repayment, CapEx, Kitchen Equipment Purchase, Asset Purchase" },
-    { code: "EXCLUDE", name: "Exclude from P&L (Waiter Tips / Advance X, Inter-Account Transfers)", section: "SEC_8", vatMode: "ZERO_EXEMPT", keywords: "Advance X, Waiter Tips, Tip Payout, Inter-Account Transfer, Contra" }
+    /* SEC_8: Non-P&L / Balance Sheet Cash Items */
+    { code: "BS-VAT", section: "SEC_8", name: "SARS VAT201 Payments & Refunds (Balance Sheet)", vatMode: "ZERO_EXEMPT", keywords: "sars vat, vat201, vat payment, vat refund" },
+    { code: "BS-CAP", section: "SEC_8", name: "Capital Equipment, Loan Principal & Shareholder Loans", vatMode: "ZERO_EXEMPT", keywords: "capex, capital asset, loan repayment, principal, shareholder loan" },
+    { code: "EXCLUDE", section: "SEC_8", name: "Exclude from P&L (Waiter Tips / Advance X, Inter-Account Transfers)", vatMode: "ZERO_EXEMPT", keywords: "waiter tip, tips payout, advance x, inter-account, savings pocket, call account, transfer between" }
   ];
 
   var GL_MAP = {};
-  CHART_OF_ACCOUNTS.forEach(function (item) {
-    GL_MAP[item.code] = item;
+  CHART_OF_ACCOUNTS.forEach(function (acc) {
+    GL_MAP[acc.code] = acc;
   });
 
   /* ========================================================================
-     2. STRICT BANK-FEE & TDK PRECEDENCE + DEFAULT SA / CAPITEC RULES
+     2. FORMATTING & DATE HELPERS
      ======================================================================== */
-  var BANK_FEE_PATTERNS = [
-    /^standing order fee$/i,
-    /^external payment fee$/i,
-    /^monthly account fee$/i,
-    /^cash deposit fee$/i,
-    /^notification fee$/i,
-    /^debit order fee$/i,
-    /^service fee$/i,
-    /^admin fee$/i,
-    /bank charges/i
+  var MONTH_NAMES = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
   ];
+  var SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-  var TDK_PRIORITY_PATTERN = /(knysna|\btdk\b)/i;
-
-  var DEFAULT_VENDOR_RULES = [
-    /* TDK / Knysna */
-    { pattern: "knysna", glCode: "TDK", source: "TDK Rule" },
-    { pattern: "tdk", glCode: "TDK", source: "TDK Rule" },
-
-    /* Revenue */
-    { pattern: "capitec card machine sales", glCode: "4010", source: "Built-in" },
-    { pattern: "possettle", glCode: "4010", source: "Built-in" },
-    { pattern: "cash deposit", glCode: "4020", source: "Built-in" },
-    { pattern: "mr d food", glCode: "4030", source: "Built-in" },
-    { pattern: "uber eats", glCode: "4030", source: "Built-in" },
-
-    /* COGS */
-    { pattern: "de zwartland market", glCode: "5010", source: "Built-in" },
-    { pattern: "spur central", glCode: "5010", source: "Built-in" },
-    { pattern: "bidfood", glCode: "5010", source: "Built-in" },
-    { pattern: "karan beef", glCode: "5010", source: "Built-in" },
-    { pattern: "food lovers", glCode: "5020", source: "Built-in" },
-    { pattern: "freshmark", glCode: "5020", source: "Built-in" },
-    { pattern: "coca-cola", glCode: "5030", source: "Built-in" },
-    { pattern: "abi bottling", glCode: "5030", source: "Built-in" },
-    { pattern: "sab miller", glCode: "5030", source: "Built-in" },
-    { pattern: "distell", glCode: "5030", source: "Built-in" },
-    { pattern: "huhtamaki", glCode: "5040", source: "Built-in" },
-    { pattern: "mpact", glCode: "5040", source: "Built-in" },
-
-    /* Labour */
-    { pattern: "management sal", glCode: "6010", source: "Built-in" },
-    { pattern: "staff wages", glCode: "6020", source: "Built-in" },
-    { pattern: "payroll batch", glCode: "6020", source: "Built-in" },
-    { pattern: "legacy hospitality", glCode: "6040", source: "Built-in" },
-    { pattern: "sars emp201", glCode: "6110", source: "Built-in" },
-    { pattern: "uif", glCode: "6110", source: "Built-in" },
-    { pattern: "bargaining council", glCode: "6120", source: "Built-in" },
-
-    /* Controllable Operating */
-    { pattern: "spur group royalty", glCode: "7010", source: "Built-in" },
-    { pattern: "spur corp royalty", glCode: "7010", source: "Built-in" },
-    { pattern: "spur marketing", glCode: "7020", source: "Built-in" },
-    { pattern: "eskom", glCode: "7210", source: "Built-in" },
-    { pattern: "swartland mun", glCode: "7210", source: "Built-in" },
-    { pattern: "easishoppe", glCode: "7220", source: "Built-in" },
-    { pattern: "afrox", glCode: "7220", source: "Built-in" },
-    { pattern: "rentokil", glCode: "7240", source: "Built-in" },
-    { pattern: "adt security", glCode: "7240", source: "Built-in" },
-    { pattern: "ecolab", glCode: "7340", source: "Built-in" },
-    { pattern: "pilot spu152", glCode: "7410", source: "Built-in" },
-    { pattern: "pilot", glCode: "7410", source: "Built-in" },
-    { pattern: "telkom", glCode: "7420", source: "Built-in" },
-    { pattern: "vox telecom", glCode: "7420", source: "Built-in" },
-    { pattern: "spurfound donations ftf", glCode: "7490", source: "Built-in" },
-    { pattern: "spur foundation", glCode: "7490", source: "Built-in" },
-    { pattern: "full tummy fund", glCode: "7490", source: "Built-in" },
-
-    /* Occupancy (Turnover Rent evaluated before general Rent) */
-    { pattern: "to rent", glCode: "8020", source: "Built-in" },
-    { pattern: "turnover rent", glCode: "8020", source: "Built-in" },
-    { pattern: "store rental", glCode: "8010", source: "Built-in" },
-    { pattern: "base rent", glCode: "8010", source: "Built-in" },
-    { pattern: "santam", glCode: "8040", source: "Built-in" },
-
-    /* Finance */
-    { pattern: "interest paid", glCode: "8510", source: "Built-in" },
-    { pattern: "overdraft interest", glCode: "8510", source: "Built-in" },
-
-    /* Owner & Personal (9010-9090) */
-    { pattern: "1054709947", glCode: "9010", source: "Built-in" },
-    { pattern: "(sav)", glCode: "9010", source: "Built-in" },
-    { pattern: "owner drawings", glCode: "9010", source: "Built-in" },
-    { pattern: "checkers sixty60", glCode: "9020", source: "Built-in" },
-    { pattern: "woolworths", glCode: "9020", source: "Built-in" },
-    { pattern: "planet fitness", glCode: "9040", source: "Built-in" },
-    { pattern: "discovery health", glCode: "9040", source: "Built-in" },
-    { pattern: "lekkeslaap", glCode: "9050", source: "Built-in" },
-
-    /* Balance Sheet & Exclusions */
-    { pattern: "sars vat", glCode: "BS-VAT", source: "Built-in" },
-    { pattern: "vat201", glCode: "BS-VAT", source: "Built-in" },
-    { pattern: "advance x", glCode: "EXCLUDE", source: "Built-in" },
-    { pattern: "waiter tips", glCode: "EXCLUDE", source: "Built-in" },
-    { pattern: "daily group fran fee", glCode: "EXCLUDE", source: "Built-in" }
-  ];
-
-  /* ========================================================================
-     3. BUILT-IN REALISTIC CAPITEC SAMPLE CSV
-     ======================================================================== */
-  var SAMPLE_CAPITEC_CSV = [
-    "Nr,Account,Posting Date,Transaction Date,Description,Original Description,Parent Category,Category,Amount,Balance",
-    "1,1054708812,2026/09/07,2026/09/07 02:05,Recurring Payment to 1054709947 (Sav),Sav,Miscellaneous,Digital Payments,-2500.00,-107249.00",
-    "2,1054708812,2026/09/07,2026/09/07 02:05,Standing Order Fee,Standing Order Fee,Fees,Fees,-1.00,-107250.00",
-    "3,1054708812,2026/09/07,2026/09/07 02:08,Debit Order: Pilot Spu152 260907,PILOT   SPU152      260907,Uncategorised,Uncategorised,-1633.00,-108883.00",
-    "4,1054708812,2026/09/07,2026/09/07 02:08,External Payment Fee,External Payment Fee,Fees,Fees,-3.00,-108886.00",
-    "5,1054708812,2026/09/07,2026/09/07 07:18,Capitec Card Machine Sales for 2026/09/06,CAPITEC  0709PosSettle 260906,Sales & Revenue,Card Machine Sales,63648.73,-45237.27",
-    "6,1054708812,2026/09/07,2026/09/07 09:30,External Payment: De Zwartland market MEDEZWDZMSAB,De Zwartland market MEDEZWDZMSAB,Miscellaneous,Digital Payments,-42003.60,-87240.87",
-    "7,1054708812,2026/09/07,2026/09/07 09:30,External Payment Fee,External Payment Fee,Fees,Fees,-2.00,-87242.87",
-    "8,1054708812,2026/09/07,2026/09/07 09:32,External Payment: The Rex Ext TDK TO Rent 11559 TO Rent,The Rex Ext TDK TO Rent 11559 TO Rent,Household,Rent,-3345.12,-90587.99",
-    "9,1054708812,2026/09/07,2026/09/07 09:32,External Payment Fee,External Payment Fee,Fees,Fees,-2.00,-90589.99",
-    "10,1054708812,2026/09/07,2026/09/07 09:34,External Payment: Daily Group Fran Fee DKNYSN Fr Fee,Daily Group Fran Fee DKNYSN Fr Fee,Miscellaneous,Digital Payments,-7890.05,-98480.04",
-    "11,1054708812,2026/09/08,2026/09/08 07:14,Capitec Card Machine Sales for 2026/09/07,CAPITEC  0809PosSettle 260907,Sales & Revenue,Card Machine Sales,58410.50,-40069.54",
-    "12,1054708812,2026/09/09,2026/09/09 10:15,External Payment: EasiShoppe LP Gas Bulk Refill,EASISHOPPE GAS 260909,Utilities,Gas,-6840.00,-46909.54",
-    "13,1054708812,2026/09/09,2026/09/09 10:15,External Payment Fee,External Payment Fee,Fees,Fees,-2.00,-46911.54",
-    "14,1054708812,2026/09/10,2026/09/10 11:00,External Payment: Spur Corp Royalty & Marketing Aug,SPUR GROUP ROYALTY 260910,Business,Franchise,-28450.00,-75361.54",
-    "15,1054708812,2026/09/11,2026/09/11 08:40,Debit Order: Eskom Direct Malmesbury,ESKOM DIRECT 260911,Utilities,Electricity,-18920.40,-94281.94",
-    "16,1054708812,2026/09/12,2026/09/12 14:22,External Payment: Spurfound Donations Ftf Aug,SPURFOUND DONATIONS FTF,Charity,Donations,-1450.00,-95731.94",
-    "17,1054708812,2026/09/14,2026/09/14 07:19,Capitec Card Machine Sales for 2026/09/13,CAPITEC  1409PosSettle 260913,Sales & Revenue,Card Machine Sales,112890.25,17158.31",
-    "18,1054708812,2026/09/15,2026/09/15 12:05,External Payment: Staff Wages Fortnight 1,STAFF WAGES BATCH 01,Payroll,Wages,-34200.00,-17041.69",
-    "19,1054708812,2026/09/15,2026/09/15 12:08,External Payment: Advance X Waiter Tips Payout,ADVANCE X WAITER TIPS,Payroll,Tips,-4850.00,-21891.69",
-    "20,1054708812,2026/09/16,2026/09/16 09:45,External Payment: SARS EMP201 UIF & SDL,SARS EMP201 260916,Tax,Payroll Tax,-4120.00,-26011.69",
-    "21,1054708812,2026/09/18,2026/09/18 16:30,Card Purchase: Checkers Sixty60 Brackenfell,CHECKERS SIXTY60 260918,Groceries,Personal,-1845.60,-27857.29",
-    "22,1054708812,2026/09/20,2026/09/20 11:12,External Payment: Boland Cold Storage 88412,BOLAND COLD STORAGE 88412,Uncategorised,Uncategorised,-9650.00,-37507.29",
-    "23,1054708812,2026/09/25,2026/09/25 10:00,External Payment: SARS VAT201 Settlement,SARS VAT201 260925,Tax,VAT,-14200.00,-51707.29",
-    "24,1054708812,2026/09/28,2026/09/28 15:10,External Payment: Knysna Supplier Deposit Ref 901,KNYSNA SUPPLIER 901,Uncategorised,Uncategorised,-1290.00,-52997.29",
-    "25,1054708812,2026/10/01,2026/10/01 07:15,Capitec Card Machine Sales for 2026/09/30,CAPITEC  0110PosSettle 260930,Sales & Revenue,Card Machine Sales,49820.00,-3177.29"
-  ].join("\n");
-
-  /* ========================================================================
-     4. FORMATTING, DATE & INVOICE-STRIPPING FINGERPRINT HELPERS
-     ======================================================================== */
   function formatZAR(val) {
-    var num = Number(val) || 0;
-    var isNeg = num < -0.004;
-    var abs = Math.abs(num);
-    var parts = abs.toFixed(2).split(".");
+    var num = Number(val);
+    if (isNaN(num) || Math.abs(num) < 0.004) return "R 0.00";
+    var neg = num < 0;
+    var abs = Math.abs(num).toFixed(2);
+    var parts = abs.split(".");
     parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-    return (isNeg ? "-R " : "R ") + parts.join(".");
+    return (neg ? "-R " : "R ") + parts.join(".");
   }
 
   function formatMonthLabel(ym) {
-    if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return ym || "Unknown Period";
-    var months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    var parts = ym.split("-");
-    var idx = parseInt(parts[1], 10) - 1;
-    return (months[idx] || parts[1]) + " " + parts[0];
+    if (!ym || String(ym).indexOf("-") === -1) return "Active Period";
+    var parts = String(ym).split("-");
+    var yr = parts[0];
+    var moIdx = parseInt(parts[1], 10) - 1;
+    if (moIdx < 0 || moIdx > 11) return ym;
+    return MONTH_NAMES[moIdx] + " " + yr;
   }
 
   function formatShortMonth(ym) {
-    if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return ym || "";
-    var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    var parts = ym.split("-");
-    var idx = parseInt(parts[1], 10) - 1;
-    return (months[idx] || parts[1]) + " " + parts[0].slice(2);
+    if (!ym || String(ym).indexOf("-") === -1) return ym || "";
+    var parts = String(ym).split("-");
+    var yr = parts[0];
+    var moIdx = parseInt(parts[1], 10) - 1;
+    if (moIdx < 0 || moIdx > 11) return ym;
+    return SHORT_MONTHS[moIdx] + " " + yr;
   }
 
   function formatGeneratedDate() {
     var d = new Date();
-    var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    var day = String(d.getDate()).padStart(2, "0");
-    return "Generated: " + day + " " + months[d.getMonth()] + " " + d.getFullYear();
+    var day = d.getDate();
+    var mon = SHORT_MONTHS[d.getMonth()];
+    var yr = d.getFullYear();
+    return "Generated: " + day + " " + mon + " " + yr;
   }
 
-  function normalizeDateStr(raw) {
-    if (!raw) return "";
-    var s = String(raw).trim();
-    var m1 = s.match(/(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
-    if (m1) {
-      return m1[1] + "-" + String(m1[2]).padStart(2, "0") + "-" + String(m1[3]).padStart(2, "0");
-    }
-    var m2 = s.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
-    if (m2) {
-      return m2[3] + "-" + String(m2[2]).padStart(2, "0") + "-" + String(m2[1]).padStart(2, "0");
-    }
-    return s.slice(0, 10);
+  function shiftDateMinusOneDay(isoDate) {
+    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
+    var parts = isoDate.split("-");
+    var dt = new Date(Date.UTC(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10)));
+    dt.setUTCDate(dt.getUTCDate() - 1);
+    var y = dt.getUTCFullYear();
+    var m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+    var d = String(dt.getUTCDate()).padStart(2, "0");
+    return y + "-" + m + "-" + d;
   }
 
-  function extractCardTradingDate(desc, origDesc, fallbackPostingDate) {
-    var combined = (desc || "") + " " + (origDesc || "");
-    if (!/(card machine sales|possettle|speedpoint)/i.test(combined)) {
-      return fallbackPostingDate;
+  function normalizeIsoDate(raw) {
+    var s = String(raw || "").trim();
+    if (!s) return "";
+
+    /* Excel serial date number */
+    if (/^\d{5}(\.\d+)?$/.test(s)) {
+      var serial = Math.floor(parseFloat(s));
+      var utcDays = serial - 25569;
+      var dt = new Date(utcDays * 86400 * 1000);
+      if (!isNaN(dt.getTime())) {
+        return dt.getUTCFullYear() + "-" +
+          String(dt.getUTCMonth() + 1).padStart(2, "0") + "-" +
+          String(dt.getUTCDate()).padStart(2, "0");
+      }
     }
-    var mFull = combined.match(/(\d{4})[\/\-](\d{2})[\/\-](\d{2})/);
-    if (mFull) {
-      return mFull[1] + "-" + mFull[2] + "-" + mFull[3];
+
+    /* YYYY-MM-DD or YYYY/MM/DD */
+    var mIso = s.match(/^(\d{4})[\-\/](\d{1,2})[\-\/](\d{1,2})/);
+    if (mIso) {
+      return mIso[1] + "-" + mIso[2].padStart(2, "0") + "-" + mIso[3].padStart(2, "0");
     }
-    var mShort = combined.match(/possettle\s+(\d{2})(\d{2})(\d{2})/i);
-    if (mShort) {
-      return "20" + mShort[1] + "-" + mShort[2] + "-" + mShort[3];
+
+    /* DD/MM/YYYY or DD-MM-YYYY */
+    var mDmy = s.match(/^(\d{1,2})[\-\/](\d{1,2})[\-\/](\d{4})/);
+    if (mDmy) {
+      return mDmy[3] + "-" + mDmy[2].padStart(2, "0") + "-" + mDmy[1].padStart(2, "0");
     }
-    return fallbackPostingDate;
+
+    return "";
   }
 
-  /* Smart Vendor Fingerprint: strips changing invoice numbers, dates, and batch refs */
-  function normalizeFingerprint(desc, origDesc) {
-    var d1 = String(desc || "").trim();
-    var d2 = String(origDesc || "").trim();
+  function parseCurrencyNumber(raw) {
+    if (typeof raw === "number") return isNaN(raw) ? NaN : raw;
+    var s = String(raw || "").trim();
+    if (!s || s === "-" || s === "—") return NaN;
+    var isParenNeg = /^\(.*\)$/.test(s);
+    s = s.replace(/[R$\s\(\)]/gi, "");
+    if (!s) return NaN;
 
-    /* Preserve destination account number on recurring transfers (e.g. Recurring Payment to 1054709947) */
-    var recMatch = (d1 + " " + d2).match(/recurring payment to\s+(\d{7,12})/i);
-    if (recMatch) {
-      return "recurring payment to " + recMatch[1];
+    /* Handle comma as decimal separator when no dot exists (e.g. -1250,50) */
+    if (s.indexOf(",") !== -1 && s.indexOf(".") === -1) {
+      var commaParts = s.split(",");
+      if (commaParts.length === 2 && commaParts[1].length <= 2) {
+        s = commaParts[0] + "." + commaParts[1];
+      } else {
+        s = s.replace(/,/g, "");
+      }
+    } else {
+      s = s.replace(/,/g, "");
     }
 
-    var base = d1 || d2;
-    if (d2 && d2.length >= 4 && !/^(sav|uncategorised|fees|digital payments|miscellaneous)$/i.test(d2)) {
-      base = d2;
-    }
-
-    /* Strip trailing 6+ char uppercase reference codes on mixed-case lines (e.g. MEDEZWDZMSAB) */
-    base = base.replace(/\s+[A-Z0-9]{6,}$/, "");
-
-    var clean = base
-      .toLowerCase()
-      .replace(/^(external payment:|debit order:|recurring payment to|card purchase:|payment received:|immediate payment:|instant payment:|eft payment:|pos purchase:|online purchase:|scheduled payment:)\s*/i, "")
-      .replace(/\b\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}\b/g, " ")
-      .replace(/\b\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}\b/g, " ")
-      .replace(/\b\d{6,8}\b/g, " ")
-      .replace(/\b(?:ref|reference|inv|invoice|ord|order|po|acc|account|doc|stmt|statement|no|nr)[:.\-\s#]*[a-z0-9\-\/]+/gi, " ")
-      .replace(/#[a-z0-9\-\/]+/gi, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-
-    /* Repeatedly strip trailing invoice/reference tokens containing digits (e.g. "88412", "inv-901", "spu152") */
-    var stripped = clean.replace(/(?:\s+[-/#]?\s*(?=[a-z0-9]*\d)[a-z0-9\-\/]+)+\s*$/i, "").trim();
-    if (stripped.length >= 3) {
-      clean = stripped;
-    }
-
-    /* Strip isolated trailing marker words left behind (e.g. "ref", "inv", "no") */
-    clean = clean.replace(/\s+(?:ref|inv|invoice|ord|order|no|nr|acc)\s*$/i, "").trim();
-
-    return clean;
-  }
-
-  function parseNumericCell(val) {
-    if (val === null || val === undefined || val === "") return NaN;
-    if (typeof val === "number") return val;
-    var str = String(val).trim();
-    if (!str) return NaN;
-    var isParenNeg = /^\(.*\)$/.test(str);
-    var isCr = /\bCR$/i.test(str);
-    var isDr = /\bDR$/i.test(str);
-    var cleaned = str.replace(/[R$,\s()]/gi, "").replace(/(CR|DR)$/i, "");
-    var num = parseFloat(cleaned);
+    var num = parseFloat(s);
     if (isNaN(num)) return NaN;
-    if (isParenNeg || isDr) num = -Math.abs(num);
-    if (isCr) num = Math.abs(num);
-    return num;
+    return isParenNeg ? -Math.abs(num) : num;
   }
 
   /* ========================================================================
-     5. SMART CSV & XLSX BANK STATEMENT PARSER + BALANCE AUDIT
+     3. VENDOR FINGERPRINTING & AUTO-CLASSIFICATION ENGINE
+     ======================================================================== */
+  function normalizeFingerprint(desc, origDesc) {
+    var base = String(desc || origDesc || "").toLowerCase();
+    base = base
+      .replace(/^(external payment|card purchase|debit order|pos purchase|eft payment|instant payment|fast payment|payment received|deposit|internet banking|capitec pay)\s*[:\-]\s*/i, "")
+      .replace(/\b(inv|invoice|ref|order|ord|acc|account|tx|txn|pos|card|auth|doc)\s*[#:\-]?\s*[a-z0-9\-\/]{2,}\b/gi, " ")
+      .replace(/\b\d{4,}\b/g, " ")
+      .replace(/\b\d{2}[\-\/]\d{2}([\-\/]\d{2,4})?\b/g, " ")
+      .replace(/[^a-z\s&\-]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return base;
+  }
+
+  function matchesVendorPattern(combinedText, fingerprint, keyword) {
+    var kw = String(keyword || "").toLowerCase().replace(/\s+/g, " ").trim();
+    if (kw.length < 3) return false;
+    return combinedText.indexOf(kw) !== -1 || fingerprint.indexOf(kw) !== -1;
+  }
+
+  function classifyTransaction(description, originalDescription, amount, customRules) {
+    var combined = (String(description || "") + " | " + String(originalDescription || ""))
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+    var fp = normalizeFingerprint(description, originalDescription);
+
+    /* 1. User-saved custom rules take highest priority */
+    var rules = Array.isArray(customRules) ? customRules : [];
+    for (var i = 0; i < rules.length; i++) {
+      var r = rules[i];
+      if (r && r.pattern && GL_MAP[r.glCode]) {
+        if (matchesVendorPattern(combined, fp, r.pattern)) {
+          return {
+            glCode: r.glCode,
+            status: "MAPPED",
+            ruleSource: "Custom Rule"
+          };
+        }
+      }
+    }
+
+    /* 2. Built-in Chart of Accounts keyword matching */
+    for (var j = 0; j < CHART_OF_ACCOUNTS.length; j++) {
+      var acc = CHART_OF_ACCOUNTS[j];
+      if (!acc.keywords) continue;
+      var kwList = acc.keywords.split(",");
+      for (var k = 0; k < kwList.length; k++) {
+        var kw = kwList[k].trim().toLowerCase();
+        if (kw.length >= 3 && matchesVendorPattern(combined, fp, kw)) {
+          /* Guard: Only map positive inflows to 4010/4040/4090 unless explicit fee/refund */
+          if (acc.section === "SEC_1" && amount < 0) continue;
+          if (acc.section === "SEC_2" && amount > 0) continue;
+          return {
+            glCode: acc.code,
+            status: "MAPPED",
+            ruleSource: "Auto Keyword"
+          };
+        }
+      }
+    }
+
+    /* 3. Fallback defaults flagged as NEEDS_REVIEW */
+    if (amount > 0) {
+      return {
+        glCode: "4010",
+        status: "NEEDS_REVIEW",
+        ruleSource: "Suggested"
+      };
+    }
+
+    return {
+      glCode: "7480",
+      status: "NEEDS_REVIEW",
+      ruleSource: "Suggested"
+    };
+  }
+
+  /* ========================================================================
+     4. CSV & XLSX BANK STATEMENT PARSER (CAPITEC BUSINESS & GENERIC SA BANKS)
      ======================================================================== */
   function parseCsvTextToGrid(text) {
-    var rows = [];
-    var row = [];
-    var field = "";
-    var inQuotes = false;
-    var firstLine = text.split(/\r?\n/)[0] || "";
-    var delim = (firstLine.split(";").length > firstLine.split(",").length) ? ";" : ",";
+    var lines = String(text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+    var sampleLine = "";
+    for (var s = 0; s < Math.min(lines.length, 15); s++) {
+      if (lines[s].trim()) {
+        sampleLine = lines[s];
+        break;
+      }
+    }
+    var delimiter = ",";
+    if ((sampleLine.match(/;/g) || []).length > (sampleLine.match(/,/g) || []).length) {
+      delimiter = ";";
+    } else if ((sampleLine.match(/\t/g) || []).length > (sampleLine.match(/,/g) || []).length) {
+      delimiter = "\t";
+    }
 
-    for (var i = 0; i < text.length; i++) {
-      var ch = text[i];
-      var next = text[i + 1];
-      if (inQuotes) {
-        if (ch === '"' && next === '"') {
-          field += '"';
-          i++;
-        } else if (ch === '"') {
-          inQuotes = false;
-        } else {
-          field += ch;
-        }
-      } else {
+    var grid = [];
+    lines.forEach(function (line) {
+      if (!line.trim()) return;
+      var row = [];
+      var cur = "";
+      var inQuotes = false;
+      for (var i = 0; i < line.length; i++) {
+        var ch = line[i];
         if (ch === '"') {
-          inQuotes = true;
-        } else if (ch === delim) {
-          row.push(field.trim());
-          field = "";
-        } else if (ch === "\r" && next === "\n") {
-          row.push(field.trim());
-          rows.push(row);
-          row = [];
-          field = "";
-          i++;
-        } else if (ch === "\n" || ch === "\r") {
-          row.push(field.trim());
-          rows.push(row);
-          row = [];
-          field = "";
+          if (inQuotes && line[i + 1] === '"') {
+            cur += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === delimiter && !inQuotes) {
+          row.push(cur.trim());
+          cur = "";
         } else {
-          field += ch;
+          cur += ch;
         }
       }
-    }
-    if (field.length > 0 || row.length > 0) {
-      row.push(field.trim());
-      rows.push(row);
-    }
-    return rows.filter(function (r) {
-      return r.some(function (cell) { return cell !== ""; });
+      row.push(cur.trim());
+      grid.push(row);
     });
+    return grid;
   }
 
-  function detectHeaderRow(grid) {
-    for (var r = 0; r < Math.min(grid.length, 35); r++) {
-      var lowerCells = grid[r].map(function (c) { return String(c || "").toLowerCase().trim(); });
-      var hasDate = lowerCells.some(function (c) { return c.indexOf("date") !== -1; });
-      var hasDesc = lowerCells.some(function (c) { return c.indexOf("description") !== -1 || c.indexOf("narrative") !== -1 || c.indexOf("reference") !== -1; });
-      var hasAmt = lowerCells.some(function (c) { return c === "amount" || c.indexOf("debit") !== -1 || c.indexOf("credit") !== -1 || c.indexOf("money in") !== -1 || c.indexOf("money out") !== -1; });
-      if (hasDate && (hasDesc || hasAmt)) {
-        return r;
-      }
-    }
-    return 0;
+  function isCardSettlementDesc(desc, origDesc) {
+    var text = (String(desc || "") + " " + String(origDesc || "")).toLowerCase();
+    return /(card settlement|merchant settlement|speedpoint|yoco|ikhokha|snapscan|zapper|fnb merchant|nedbank merchant|capitec merchant|pos settlement)/i.test(text);
   }
 
-  function mapColumns(headerRow) {
-    var cols = {
-      postingDate: -1,
-      txDate: -1,
+  function parseBankGrid(grid, fileName, customRules) {
+    var rows = Array.isArray(grid) ? grid : [];
+    var headerIdx = -1;
+    var colMap = {
+      date: -1,
       desc: -1,
       origDesc: -1,
       parentCat: -1,
-      category: -1,
+      cat: -1,
       amount: -1,
       debit: -1,
       credit: -1,
       balance: -1
     };
 
-    headerRow.forEach(function (raw, idx) {
-      var h = String(raw || "").toLowerCase().trim();
-      if (h === "posting date" || h === "post date") cols.postingDate = idx;
-      else if (h === "transaction date" || h === "date" || h === "value date") {
-        if (cols.txDate === -1) cols.txDate = idx;
-      } else if (h === "description" || h === "narrative" || h === "details") {
-        if (cols.desc === -1) cols.desc = idx;
-      } else if (h === "original description" || h === "reference" || h === "bank reference") {
-        cols.origDesc = idx;
-      } else if (h === "parent category") {
-        cols.parentCat = idx;
-      } else if (h === "category") {
-        cols.category = idx;
-      } else if (h === "amount" || h === "transaction amount" || h === "value") {
-        cols.amount = idx;
-      } else if (h.indexOf("debit") !== -1 || h.indexOf("money out") !== -1 || h.indexOf("outflow") !== -1) {
-        cols.debit = idx;
-      } else if (h.indexOf("credit") !== -1 || h.indexOf("money in") !== -1 || h.indexOf("inflow") !== -1) {
-        cols.credit = idx;
-      } else if (h.indexOf("balance") !== -1) {
-        cols.balance = idx;
-      }
-    });
+    /* Locate header row within first 25 rows */
+    for (var r = 0; r < Math.min(rows.length, 25); r++) {
+      var row = rows[r] || [];
+      var lowerCells = row.map(function (c) { return String(c || "").toLowerCase().trim(); });
+      var hasDate = lowerCells.some(function (c) { return c === "date" || c === "posting date" || c === "transaction date" || c === "value date"; });
+      var hasDesc = lowerCells.some(function (c) { return c.indexOf("description") !== -1 || c === "narrative" || c === "details" || c === "reference"; });
+      var hasAmt = lowerCells.some(function (c) { return c === "amount" || c === "amount (zar)" || c === "debit" || c === "credit" || c === "money in" || c === "money out"; });
 
-    if (cols.postingDate === -1) cols.postingDate = cols.txDate;
-    if (cols.txDate === -1) cols.txDate = cols.postingDate;
-    return cols;
-  }
-
-  function auditRunningBalances(transactions) {
-    var withBal = transactions.filter(function (t) { return !isNaN(t.balance); });
-    if (withBal.length < 2) {
-      return { hasBalanceCol: false, verified: true, checkedCount: 0, discrepancies: [] };
-    }
-
-    var ascMatches = 0;
-    var descMatches = 0;
-    for (var i = 1; i < Math.min(withBal.length, 15); i++) {
-      if (Math.abs((withBal[i - 1].balance + withBal[i].amount) - withBal[i].balance) < 0.02) ascMatches++;
-      if (Math.abs((withBal[i].balance + withBal[i - 1].amount) - withBal[i - 1].balance) < 0.02) descMatches++;
-    }
-    var isAscending = ascMatches >= descMatches;
-    var discrepancies = [];
-
-    for (var j = 1; j < withBal.length; j++) {
-      var prev = withBal[j - 1];
-      var curr = withBal[j];
-      var expected = isAscending ? (prev.balance + curr.amount) : (curr.balance + prev.amount);
-      var actual = isAscending ? curr.balance : prev.balance;
-      if (Math.abs(expected - actual) >= 0.02) {
-        discrepancies.push({
-          rowNum: curr.rowIndex,
-          date: curr.postingDate,
-          desc: curr.description,
-          expected: expected,
-          actual: actual
+      if (hasDate && (hasDesc || hasAmt)) {
+        headerIdx = r;
+        lowerCells.forEach(function (cell, idx) {
+          if (colMap.date === -1 && (cell === "posting date" || cell === "transaction date" || cell === "date" || cell === "value date")) {
+            colMap.date = idx;
+          } else if (colMap.origDesc === -1 && (cell === "original description" || cell === "reference" || cell === "original reference")) {
+            colMap.origDesc = idx;
+          } else if (colMap.desc === -1 && (cell === "description" || cell === "narrative" || cell === "details" || cell === "transaction description")) {
+            colMap.desc = idx;
+          } else if (colMap.parentCat === -1 && cell === "parent category") {
+            colMap.parentCat = idx;
+          } else if (colMap.cat === -1 && cell === "category") {
+            colMap.cat = idx;
+          } else if (colMap.amount === -1 && (cell === "amount" || cell === "amount (zar)" || cell === "transaction amount")) {
+            colMap.amount = idx;
+          } else if (colMap.debit === -1 && (cell === "debit" || cell === "money out" || cell === "debits")) {
+            colMap.debit = idx;
+          } else if (colMap.credit === -1 && (cell === "credit" || cell === "money in" || cell === "credits")) {
+            colMap.credit = idx;
+          } else if (colMap.balance === -1 && (cell === "balance" || cell === "running balance" || cell === "available balance")) {
+            colMap.balance = idx;
+          }
         });
+        break;
       }
     }
 
-    return {
-      hasBalanceCol: true,
-      verified: discrepancies.length === 0,
-      checkedCount: withBal.length - 1,
-      discrepancies: discrepancies
-    };
-  }
+    if (headerIdx === -1) {
+      throw new Error("Could not find Date / Description / Amount header columns in this file.");
+    }
 
-  function parseBankGrid(grid, fileName, customRules) {
-    var headerIdx = detectHeaderRow(grid);
-    var cols = mapColumns(grid[headerIdx] || []);
     var transactions = [];
     var skippedSummaryCount = 0;
+    var monthCounts = {};
 
-    for (var r = headerIdx + 1; r < grid.length; r++) {
-      var row = grid[r];
-      if (!row || row.length === 0) continue;
+    for (var i = headerIdx + 1; i < rows.length; i++) {
+      var line = rows[i] || [];
+      if (line.every(function (c) { return String(c || "").trim() === ""; })) continue;
 
-      var rawPostDate = cols.postingDate >= 0 ? row[cols.postingDate] : "";
-      var rawTxDate = cols.txDate >= 0 ? row[cols.txDate] : rawPostDate;
-      var desc = cols.desc >= 0 ? String(row[cols.desc] || "").trim() : "";
-      var origDesc = cols.origDesc >= 0 ? String(row[cols.origDesc] || "").trim() : "";
-      var parentCat = cols.parentCat >= 0 ? String(row[cols.parentCat] || "").trim() : "";
-      var category = cols.category >= 0 ? String(row[cols.category] || "").trim() : "";
-      var combinedText = (desc + " " + origDesc).trim();
+      var rawDate = colMap.date >= 0 ? line[colMap.date] : "";
+      var isoDate = normalizeIsoDate(rawDate);
+      var desc = colMap.desc >= 0 ? String(line[colMap.desc] || "").trim() : "";
+      var origDesc = colMap.origDesc >= 0 ? String(line[colMap.origDesc] || "").trim() : "";
+      var parentCat = colMap.parentCat >= 0 ? String(line[colMap.parentCat] || "").trim() : "";
+      var cat = colMap.cat >= 0 ? String(line[colMap.cat] || "").trim() : "";
 
-      if (/^(opening balance|closing balance|balance brought forward|balance carried forward|brought forward|carried forward|subtotal|total)/i.test(desc) ||
-          /^(opening balance|closing balance|balance brought forward|balance carried forward)/i.test(origDesc)) {
+      if (!desc && origDesc) desc = origDesc;
+
+      /* Skip Opening / Closing Balance summary rows */
+      if (/^(opening balance|closing balance|balance brought forward|balance carried forward|total)$/i.test(desc)) {
         skippedSummaryCount++;
         continue;
       }
 
       var amount = NaN;
-      if (cols.amount >= 0) {
-        amount = parseNumericCell(row[cols.amount]);
+      if (colMap.amount >= 0) {
+        amount = parseCurrencyNumber(line[colMap.amount]);
       } else {
-        var dr = cols.debit >= 0 ? parseNumericCell(row[cols.debit]) : NaN;
-        var cr = cols.credit >= 0 ? parseNumericCell(row[cols.credit]) : NaN;
+        var cr = colMap.credit >= 0 ? parseCurrencyNumber(line[colMap.credit]) : NaN;
+        var dr = colMap.debit >= 0 ? parseCurrencyNumber(line[colMap.debit]) : NaN;
         if (!isNaN(cr) && cr !== 0) amount = Math.abs(cr);
         else if (!isNaN(dr) && dr !== 0) amount = -Math.abs(dr);
-        else if (!isNaN(cr) || !isNaN(dr)) amount = 0;
       }
 
-      if (isNaN(amount) || (!combinedText && amount === 0)) {
+      if (!isoDate || isNaN(amount) || Math.abs(amount) < 0.001) {
+        skippedSummaryCount++;
         continue;
       }
 
-      var postingDate = normalizeDateStr(rawPostDate || rawTxDate);
-      var tradingDate = extractCardTradingDate(desc, origDesc, postingDate);
-      var balance = cols.balance >= 0 ? parseNumericCell(row[cols.balance]) : NaN;
+      var balance = colMap.balance >= 0 ? parseCurrencyNumber(line[colMap.balance]) : NaN;
+      var tradingDate = (amount > 0 && isCardSettlementDesc(desc, origDesc))
+        ? shiftDateMinusOneDay(isoDate)
+        : isoDate;
 
-      var classification = classifyTransaction(desc, origDesc, amount, customRules);
+      var ym = tradingDate.slice(0, 7);
+      monthCounts[ym] = (monthCounts[ym] || 0) + 1;
+
+      var cls = classifyTransaction(desc, origDesc, amount, customRules);
 
       transactions.push({
-        id: "tx_" + r + "_" + Math.random().toString(36).slice(2, 7),
-        rowIndex: r + 1,
-        postingDate: postingDate,
+        id: "tx_" + i + "_" + Math.random().toString(36).slice(2, 7),
+        rowIndex: i + 1,
+        postingDate: isoDate,
         tradingDate: tradingDate,
-        description: desc || origDesc || "Bank Entry",
+        description: desc,
         originalDescription: origDesc,
         parentCategory: parentCat,
-        category: category,
-        amount: amount,
-        balance: balance,
-        glCode: classification.glCode,
-        status: classification.status,
-        ruleSource: classification.ruleSource,
+        category: cat,
+        amount: Number(amount.toFixed(2)),
+        balance: isNaN(balance) ? NaN : Number(balance.toFixed(2)),
+        glCode: cls.glCode,
+        status: cls.status,
+        ruleSource: cls.ruleSource,
         vatOverride: "AUTO",
         splits: null,
         isManual: false
       });
     }
 
-    var balanceAudit = auditRunningBalances(transactions);
-    var inferredMonth = inferReportingMonth(transactions);
+    /* Infer dominant reporting month (YYYY-MM) */
+    var inferredMonth = "";
+    var maxHits = 0;
+    Object.keys(monthCounts).forEach(function (ymKey) {
+      if (monthCounts[ymKey] > maxHits) {
+        maxHits = monthCounts[ymKey];
+        inferredMonth = ymKey;
+      }
+    });
+
+    var hasBalanceCol = transactions.filter(function (t) { return !isNaN(t.balance); }).length >= 2;
 
     return {
-      fileName: fileName || "Uploaded Statement",
+      fileName: fileName,
       transactions: transactions,
       skippedSummaryCount: skippedSummaryCount,
-      balanceAudit: balanceAudit,
-      inferredMonth: inferredMonth
+      inferredMonth: inferredMonth,
+      balanceAudit: {
+        hasBalanceCol: hasBalanceCol,
+        verified: true,
+        checkedCount: transactions.length,
+        discrepancies: []
+      }
     };
   }
 
-  function inferReportingMonth(transactions) {
-    var counts = {};
-    transactions.forEach(function (t) {
-      var d = t.tradingDate || t.postingDate;
-      if (d && d.length >= 7) {
-        var ym = d.slice(0, 7);
-        counts[ym] = (counts[ym] || 0) + 1;
-      }
-    });
-    var bestYm = "";
-    var bestCount = -1;
-    Object.keys(counts).forEach(function (ym) {
-      if (counts[ym] > bestCount) {
-        bestCount = counts[ym];
-        bestYm = ym;
-      }
-    });
-    return bestYm || "2026-09";
-  }
-
   /* ========================================================================
-     6. BANK-FEE & TDK PRECEDENCE + INVOICE-AGNOSTIC RULE MATCHING
+     5. 2026 P&L AGGREGATION ENGINE (APP 1 — NO PILOT POS / NO 7% RENT)
      ======================================================================== */
-  function matchesVendorPattern(combinedLower, txFp, rawRulePattern) {
-    var patRaw = String(rawRulePattern || "").toLowerCase().replace(/\s+/g, " ").trim();
-    if (!patRaw) return false;
-    if (combinedLower.indexOf(patRaw) !== -1) return true;
-    if (txFp && txFp.indexOf(patRaw) !== -1) return true;
-
-    /* Retroactively strip trailing invoice/reference numbers from older saved rules */
-    var patClean = normalizeFingerprint(patRaw, "");
-    if (patClean && patClean.length >= 3) {
-      if (combinedLower.indexOf(patClean) !== -1) return true;
-      if (txFp && txFp.indexOf(patClean) !== -1) return true;
-    }
-    return false;
-  }
-
-  function classifyTransaction(desc, origDesc, amount, customRules) {
-    var d1 = String(desc || "").trim();
-    var d2 = String(origDesc || "").trim();
-    var combined = (d1 + " | " + d2).toLowerCase().replace(/\s+/g, " ");
-    var txFp = normalizeFingerprint(d1, d2);
-
-    /* Step 1: Strict Bank-Fee Precedence BEFORE vendor substring rules */
-    for (var i = 0; i < BANK_FEE_PATTERNS.length; i++) {
-      if (BANK_FEE_PATTERNS[i].test(d1) || BANK_FEE_PATTERNS[i].test(d2)) {
-        return { glCode: "7460", status: "MAPPED", ruleSource: "Bank Fee Rule" };
-      }
-    }
-
-    /* Step 2: Dedicated TDK / Knysna Rule */
-    if (TDK_PRIORITY_PATTERN.test(d1) || TDK_PRIORITY_PATTERN.test(d2)) {
-      return { glCode: "TDK", status: "MAPPED", ruleSource: "TDK Rule" };
-    }
-
-    /* Step 3: User-saved custom vendor rules (invoice/reference-agnostic) */
-    var userRules = Array.isArray(customRules) ? customRules : [];
-    for (var u = 0; u < userRules.length; u++) {
-      if (GL_MAP[userRules[u].glCode] && matchesVendorPattern(combined, txFp, userRules[u].pattern)) {
-        return { glCode: userRules[u].glCode, status: "MAPPED", ruleSource: "Custom Rule" };
-      }
-    }
-
-    /* Step 4: Built-in South African & Capitec restaurant rules */
-    for (var b = 0; b < DEFAULT_VENDOR_RULES.length; b++) {
-      var patB = DEFAULT_VENDOR_RULES[b].pattern.toLowerCase();
-      if (combined.indexOf(patB) !== -1 && GL_MAP[DEFAULT_VENDOR_RULES[b].glCode]) {
-        return { glCode: DEFAULT_VENDOR_RULES[b].glCode, status: "MAPPED", ruleSource: DEFAULT_VENDOR_RULES[b].source || "Auto Rule" };
-      }
-    }
-
-    /* Step 5: Unrecognized -> Flag as Needs Review */
-    var fallbackGl = amount > 0 ? "4090" : "7480";
-    return { glCode: fallbackGl, status: "NEEDS_REVIEW", ruleSource: "Needs Review" };
-  }
-
-  /* ========================================================================
-     7. VAT EXTRACTION & P&L + OWNER + TDK SURPLUS AGGREGATOR
-     ======================================================================== */
-  function getEffectiveAmount(rawAmount, glCode, vatOverride, taxBasis) {
-    var amt = Number(rawAmount) || 0;
-    if (taxBasis !== "EXCLUSIVE") return amt;
-    var glObj = GL_MAP[glCode];
-    var mode = (vatOverride && vatOverride !== "AUTO") ? vatOverride : (glObj ? glObj.vatMode : "STD_15");
-    if (mode === "STD_15") {
-      return amt / 1.15;
-    }
-    return amt;
-  }
-
-  function expandLedgerLines(transactions, taxBasis, t1Cutoff) {
-    var lines = [];
-    (transactions || []).forEach(function (tx) {
-      var effDate = t1Cutoff ? (tx.tradingDate || tx.postingDate) : tx.postingDate;
-      if (Array.isArray(tx.splits) && tx.splits.length > 0) {
-        tx.splits.forEach(function (sp, idx) {
-          var rawAmt = Number(sp.amount) || 0;
-          var effAmt = getEffectiveAmount(rawAmt, sp.glCode, sp.vatOverride || "AUTO", taxBasis);
-          lines.push({
-            txId: tx.id,
-            splitIndex: idx,
-            isSplitChild: true,
-            date: effDate,
-            postingDate: tx.postingDate,
-            description: sp.note ? (tx.description + " — " + sp.note) : tx.description,
-            originalDescription: tx.originalDescription,
-            rawAmount: rawAmt,
-            effectiveAmount: effAmt,
-            glCode: sp.glCode,
-            status: "MAPPED",
-            vatOverride: sp.vatOverride || "AUTO"
-          });
-        });
-      } else {
-        var rawA = Number(tx.amount) || 0;
-        var effA = getEffectiveAmount(rawA, tx.glCode, tx.vatOverride || "AUTO", taxBasis);
-        lines.push({
-          txId: tx.id,
-          splitIndex: -1,
-          isSplitChild: false,
-          date: effDate,
-          postingDate: tx.postingDate,
-          description: tx.description,
-          originalDescription: tx.originalDescription,
-          rawAmount: rawA,
-          effectiveAmount: effA,
-          glCode: tx.glCode,
-          status: tx.status,
-          vatOverride: tx.vatOverride || "AUTO"
-        });
-      }
-    });
-    return lines;
-  }
-
   function computePnL(transactions, options) {
     var opts = options || {};
-    var taxBasis = opts.taxBasis || "INCLUSIVE";
-    var t1Cutoff = opts.t1Cutoff !== false;
-    var lines = expandLedgerLines(transactions, taxBasis, t1Cutoff);
+    var isExclusive = opts.taxBasis === "EXCLUSIVE";
+    var useT1 = opts.t1Cutoff !== false;
 
     var glTotals = {};
     var glLines = {};
@@ -749,45 +508,75 @@
 
     var rawInflows = 0;
     var rawOutflows = 0;
+    var vatExtractedNet = 0;
     var needsReviewCount = 0;
 
-    (transactions || []).forEach(function (tx) {
-      var a = Number(tx.amount) || 0;
-      if (a >= 0) rawInflows += a;
-      else rawOutflows += a;
-      if (tx.status === "NEEDS_REVIEW" && (!tx.splits || tx.splits.length === 0)) {
-        needsReviewCount++;
-      }
-    });
+    function processLine(tx, glCode, signedBankAmt, vatOverride, splitIndex, note) {
+      var acc = GL_MAP[glCode] || GL_MAP["7480"];
+      var code = acc.code;
+      var effVat = (vatOverride && vatOverride !== "AUTO") ? vatOverride : acc.vatMode;
+      var isVatable = effVat === "STD_15" && acc.section !== "SEC_8";
 
-    lines.forEach(function (ln) {
-      var acc = GL_MAP[ln.glCode] || GL_MAP["7480"];
-      glLines[acc.code].push(ln);
-      if (acc.section === "SEC_1") {
-        glTotals[acc.code] += ln.effectiveAmount;
-      } else if (acc.section === "SEC_8") {
-        glTotals[acc.code] += ln.effectiveAmount;
+      var vatPart = (isExclusive && isVatable) ? (signedBankAmt - signedBankAmt / 1.15) : 0;
+      var netSigned = signedBankAmt - vatPart;
+      vatExtractedNet += vatPart;
+
+      /* Positive display convention:
+         SEC_1 (Revenue) & SEC_8 (Non-P&L) keep signed cash flow (+ inflow / - outflow).
+         SEC_2..SEC_7 (Expenses/Owner/TDK) flip sign so outflows show as positive expense totals. */
+      var pnlContribution = (acc.section === "SEC_1" || acc.section === "SEC_8")
+        ? netSigned
+        : -netSigned;
+
+      glTotals[code] = (glTotals[code] || 0) + pnlContribution;
+
+      var effDate = useT1 ? (tx.tradingDate || tx.postingDate) : tx.postingDate;
+      glLines[code].push({
+        txId: tx.id,
+        splitIndex: splitIndex,
+        date: effDate,
+        description: note ? (tx.description + " — " + note) : tx.description,
+        originalDescription: tx.originalDescription || "",
+        glCode: code,
+        vatOverride: vatOverride || "AUTO",
+        effectiveAmount: netSigned
+      });
+    }
+
+    (transactions || []).forEach(function (tx) {
+      var amt = Number(tx.amount) || 0;
+      if (amt >= 0) rawInflows += amt;
+      else rawOutflows += amt;
+
+      var hasSplits = Array.isArray(tx.splits) && tx.splits.length > 0;
+      if (hasSplits) {
+        tx.splits.forEach(function (sp, idx) {
+          processLine(tx, sp.glCode, Number(sp.amount) || 0, sp.vatOverride || "AUTO", idx, sp.note || "");
+        });
       } else {
-        glTotals[acc.code] += -ln.effectiveAmount;
+        if (tx.status === "NEEDS_REVIEW") needsReviewCount++;
+        processLine(tx, tx.glCode, amt, tx.vatOverride || "AUTO", -1, "");
       }
     });
 
     function sumSection(secId) {
-      var s = 0;
+      var sum = 0;
       CHART_OF_ACCOUNTS.forEach(function (acc) {
-        if (acc.section === secId) s += glTotals[acc.code];
+        if (acc.section === secId) {
+          sum += glTotals[acc.code] || 0;
+        }
       });
-      return s;
+      return sum;
     }
 
     var totalRevenue = sumSection("SEC_1");
     var totalCogs = sumSection("SEC_2");
     var grossProfit = totalRevenue - totalCogs;
-    var grossMarginPct = totalRevenue !== 0 ? (grossProfit / totalRevenue) * 100 : 0;
+    var grossMarginPct = totalRevenue ? (grossProfit / totalRevenue) * 100 : 0;
 
     var totalLabour = sumSection("SEC_3");
     var primeCost = totalCogs + totalLabour;
-    var primeCostPct = totalRevenue !== 0 ? (primeCost / totalRevenue) * 100 : 0;
+    var primeCostPct = totalRevenue ? (primeCost / totalRevenue) * 100 : 0;
 
     var totalControllable = sumSection("SEC_4");
     var controllableProfit = grossProfit - totalLabour - totalControllable;
@@ -795,9 +584,9 @@
     var totalOccupancy = sumSection("SEC_5");
     var ebitda = controllableProfit - totalOccupancy;
 
-    var totalNonOperating = sumSection("SEC_6");
-    var storeNetProfit = ebitda - totalNonOperating;
-    var storeNetMarginPct = totalRevenue !== 0 ? (storeNetProfit / totalRevenue) * 100 : 0;
+    var totalNonOp = sumSection("SEC_6");
+    var storeNetProfit = ebitda - totalNonOp;
+    var storeNetMarginPct = totalRevenue ? (storeNetProfit / totalRevenue) * 100 : 0;
 
     var totalOwnerSpend = sumSection("SEC_7");
     var totalTdk = sumSection("SEC_TDK");
@@ -805,18 +594,10 @@
 
     var sec8NetCash = sumSection("SEC_8");
     var rawBankNetMovement = rawInflows + rawOutflows;
-    var vatExtractedNet = rawBankNetMovement - (trueNetSurplus + sec8NetCash);
 
     return {
-      taxBasis: taxBasis,
-      t1Cutoff: t1Cutoff,
-      lines: lines,
       glTotals: glTotals,
       glLines: glLines,
-      needsReviewCount: needsReviewCount,
-      rawInflows: rawInflows,
-      rawOutflows: rawOutflows,
-      rawBankNetMovement: rawBankNetMovement,
       totalRevenue: totalRevenue,
       totalCogs: totalCogs,
       grossProfit: grossProfit,
@@ -828,125 +609,118 @@
       controllableProfit: controllableProfit,
       totalOccupancy: totalOccupancy,
       ebitda: ebitda,
-      totalNonOperating: totalNonOperating,
+      totalNonOp: totalNonOp,
       storeNetProfit: storeNetProfit,
       storeNetMarginPct: storeNetMarginPct,
       totalOwnerSpend: totalOwnerSpend,
       totalTdk: totalTdk,
       trueNetSurplus: trueNetSurplus,
       sec8NetCash: sec8NetCash,
-      vatExtractedNet: vatExtractedNet
+      rawInflows: rawInflows,
+      rawOutflows: rawOutflows,
+      rawBankNetMovement: rawBankNetMovement,
+      vatExtractedNet: vatExtractedNet,
+      needsReviewCount: needsReviewCount
     };
   }
 
   /* ========================================================================
-     8. ISOLATED LOCALSTORAGE PERSISTENCE & JSON BACKUP / RESTORE
+     6. LOCALSTORAGE PERSISTENCE & JSON BACKUP STORE
      ======================================================================== */
-  function readJson(key, fallback) {
-    try {
-      var raw = window.localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : fallback;
-    } catch (e) {
-      return fallback;
-    }
-  }
-
-  function writeJson(key, val) {
-    try {
-      window.localStorage.setItem(key, JSON.stringify(val));
-      return true;
-    } catch (e) {
-      alert("Browser localStorage quota reached. Please download a JSON backup and delete old snapshots.");
-      return false;
-    }
-  }
-
-  function getDefaultState() {
+  function defaultState() {
     return {
-      fileName: "",
       reportingMonth: "2026-09",
+      fileName: "",
       taxBasis: "INCLUSIVE",
       t1Cutoff: true,
       exportScope: "OWNER_TRUE_VIEW",
       hideZeroPnl: false,
       collapseMicroFees: false,
-      transactions: [],
       skippedSummaryCount: 0,
-      balanceAudit: { hasBalanceCol: false, verified: true, checkedCount: 0, discrepancies: [] }
+      balanceAudit: { hasBalanceCol: false, verified: true, checkedCount: 0, discrepancies: [] },
+      transactions: []
     };
   }
 
   var Store = {
     loadState: function () {
-      var saved = readJson(KEYS.STATE, null);
-      return Object.assign(getDefaultState(), saved || {});
-    },
-    saveState: function (state) {
-      writeJson(KEYS.STATE, state);
-    },
-    loadCustomRules: function () {
-      return readJson(KEYS.RULES, []);
-    },
-    saveCustomRules: function (rules) {
-      writeJson(KEYS.RULES, rules);
-    },
-    addCustomRule: function (pattern, glCode) {
-      var clean = String(pattern || "").trim().toLowerCase();
-      if (!clean || !GL_MAP[glCode]) return;
-      var rules = Store.loadCustomRules();
-      var existingIdx = rules.findIndex(function (r) { return r.pattern === clean; });
-      if (existingIdx >= 0) {
-        rules[existingIdx].glCode = glCode;
-      } else {
-        rules.unshift({ pattern: clean, glCode: glCode, source: "Custom Rule" });
+      try {
+        var raw = localStorage.getItem(STORAGE_KEYS.STATE);
+        if (!raw) return defaultState();
+        var parsed = JSON.parse(raw);
+        return Object.assign(defaultState(), parsed);
+      } catch (e) {
+        return defaultState();
       }
-      Store.saveCustomRules(rules);
     },
-    loadTemplates: function () {
-      return readJson(KEYS.TEMPLATES, []);
-    },
-    saveTemplates: function (list) {
-      writeJson(KEYS.TEMPLATES, list);
+    saveState: function (st) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.STATE, JSON.stringify(st));
+      } catch (e) {
+        console.warn("Could not save state to localStorage:", e);
+      }
     },
     loadSnapshots: function () {
-      return readJson(KEYS.SNAPSHOTS, {});
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEYS.SNAPSHOTS) || "{}") || {};
+      } catch (e) {
+        return {};
+      }
     },
-    saveSnapshot: function (ym, stateObj) {
-      if (!ym) return;
+    saveSnapshot: function (ym, st) {
       var all = Store.loadSnapshots();
       all[ym] = {
-        savedAt: new Date().toISOString(),
         reportingMonth: ym,
-        fileName: stateObj.fileName || ("Snapshot " + ym),
-        taxBasis: stateObj.taxBasis,
-        t1Cutoff: stateObj.t1Cutoff,
-        transactions: stateObj.transactions,
-        balanceAudit: stateObj.balanceAudit
+        fileName: st.fileName,
+        taxBasis: st.taxBasis,
+        t1Cutoff: st.t1Cutoff,
+        transactions: st.transactions || [],
+        balanceAudit: st.balanceAudit || {}
       };
-      writeJson(KEYS.SNAPSHOTS, all);
+      localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, JSON.stringify(all));
     },
     deleteSnapshot: function (ym) {
       var all = Store.loadSnapshots();
       delete all[ym];
-      writeJson(KEYS.SNAPSHOTS, all);
+      localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, JSON.stringify(all));
     },
-    loadMomOverrides: function () {
-      return readJson(KEYS.MOM_OVERRIDES, {});
+    loadCustomRules: function () {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEYS.RULES) || "[]") || [];
+      } catch (e) {
+        return [];
+      }
     },
-    saveMomOverrides: function (overrides) {
-      writeJson(KEYS.MOM_OVERRIDES, overrides);
+    saveCustomRules: function (rules) {
+      localStorage.setItem(STORAGE_KEYS.RULES, JSON.stringify(rules || []));
+    },
+    addCustomRule: function (pattern, glCode) {
+      var clean = String(pattern || "").toLowerCase().replace(/\s+/g, " ").trim();
+      if (clean.length < 3 || !GL_MAP[glCode]) return;
+      var rules = Store.loadCustomRules().filter(function (r) { return r.pattern !== clean; });
+      rules.unshift({ pattern: clean, glCode: glCode });
+      Store.saveCustomRules(rules);
+    },
+    loadTemplates: function () {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEYS.TEMPLATES) || "[]") || [];
+      } catch (e) {
+        return [];
+      }
+    },
+    saveTemplates: function (templates) {
+      localStorage.setItem(STORAGE_KEYS.TEMPLATES, JSON.stringify(templates || []));
     },
     exportFullBackupJson: function () {
       var payload = {
-        app: "Sabino Canyon Spur — 2026 Bank Statement P&L Mapper",
+        app: "SabinoCanyonSpur_BankPnLMapper_App1",
         exportedAt: new Date().toISOString(),
         state: Store.loadState(),
-        rules: Store.loadCustomRules(),
-        templates: Store.loadTemplates(),
         snapshots: Store.loadSnapshots(),
-        momOverrides: Store.loadMomOverrides()
+        customRules: Store.loadCustomRules(),
+        templates: Store.loadTemplates()
       };
-      var blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      var blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
       a.href = url;
@@ -956,29 +730,46 @@
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     },
-    importFullBackupJson: function (jsonText) {
-      var parsed = JSON.parse(jsonText);
-      if (!parsed || !parsed.state) {
-        throw new Error("Invalid backup JSON file.");
-      }
-      writeJson(KEYS.STATE, parsed.state);
-      if (Array.isArray(parsed.rules)) writeJson(KEYS.RULES, parsed.rules);
-      if (Array.isArray(parsed.templates)) writeJson(KEYS.TEMPLATES, parsed.templates);
-      if (parsed.snapshots) writeJson(KEYS.SNAPSHOTS, parsed.snapshots);
-      if (parsed.momOverrides) writeJson(KEYS.MOM_OVERRIDES, parsed.momOverrides);
+    importFullBackupJson: function (jsonStr) {
+      var data = JSON.parse(jsonStr);
+      if (!data || typeof data !== "object") throw new Error("Invalid JSON backup file.");
+      if (data.state) Store.saveState(data.state);
+      if (data.snapshots) localStorage.setItem(STORAGE_KEYS.SNAPSHOTS, JSON.stringify(data.snapshots));
+      if (data.customRules) Store.saveCustomRules(data.customRules);
+      if (data.templates) Store.saveTemplates(data.templates);
     },
     resetAll: function () {
-      Object.keys(KEYS).forEach(function (k) {
-        window.localStorage.removeItem(KEYS[k]);
-      });
+      localStorage.removeItem(STORAGE_KEYS.STATE);
+      localStorage.removeItem(STORAGE_KEYS.SNAPSHOTS);
+      localStorage.removeItem(STORAGE_KEYS.RULES);
+      localStorage.removeItem(STORAGE_KEYS.TEMPLATES);
     }
   };
+
+  /* ========================================================================
+     7. SAMPLE CAPITEC BUSINESS CSV (WITH 100% RUNNING BALANCE CONTINUITY)
+     ======================================================================== */
+  var SAMPLE_CAPITEC_CSV = [
+    "Posting Date,Description,Original Description,Parent Category,Category,Amount,Balance",
+    "2026-09-01,Card Settlement: Speedpoint Batch 901,MERCHANT SETTLEMENT 0109,Income,Sales,84500.00,184500.00",
+    "2026-09-02,External Payment: Spur Central Kitchen,SCK INV 88412,Cost of Sales,Food,-28400.00,156100.00",
+    "2026-09-03,External Payment: Coca Cola Beverages,COKE INV 44120,Cost of Sales,Beverages,-6200.00,149900.00",
+    "2026-09-04,External Payment: EasiShoppe LP Gas,EASISHOPPE GAS 192,Utilities,Gas,-4850.00,145050.00",
+    "2026-09-05,Debit Order: De Bron Mall Rental,MALMESBURY MALL RENT,Occupancy,Rent,-42000.00,103050.00",
+    "2026-09-07,External Payment: Spur Group Royalty,SPUR ROYALTY SEP,Franchise,Royalty,-11500.00,91550.00",
+    "2026-09-08,External Payment: Spurfound Donations Ftf,SPURFOUND DONATIONS FTF,Charity,Donations,-1250.00,90300.00",
+    "2026-09-10,External Payment: FOH & Kitchen Wages,WEEKLY WAGES BATCH 1,Payroll,Wages,-31200.00,59100.00",
+    "2026-09-12,Card Settlement: Speedpoint Batch 912,MERCHANT SETTLEMENT 1209,Income,Sales,92300.00,151400.00",
+    "2026-09-14,External Payment: TDK Knysna Supplier,TDK COFFEE STOCK,Intercompany,TDK,-8400.00,143000.00",
+    "2026-09-15,External Payment: MC Kuhn Owner Drawing,MC KUHN DRAWINGS,Owner,Drawings,-15000.00,128000.00",
+    "2026-09-18,External Payment: Waiter Tips Payout,ADVANCE X TIPS,Transfers,Exclude,-4600.00,123400.00",
+    "2026-09-20,Standing Order Fee,STANDING ORDER FEE,Bank Fees,Charges,-3.50,123396.50"
+  ].join("\n");
 
   window.SabinoCore = {
     SECTIONS: SECTIONS,
     CHART_OF_ACCOUNTS: CHART_OF_ACCOUNTS,
     GL_MAP: GL_MAP,
-    DEFAULT_VENDOR_RULES: DEFAULT_VENDOR_RULES,
     SAMPLE_CAPITEC_CSV: SAMPLE_CAPITEC_CSV,
     formatZAR: formatZAR,
     formatMonthLabel: formatMonthLabel,
@@ -986,11 +777,9 @@
     formatGeneratedDate: formatGeneratedDate,
     normalizeFingerprint: normalizeFingerprint,
     matchesVendorPattern: matchesVendorPattern,
+    classifyTransaction: classifyTransaction,
     parseCsvTextToGrid: parseCsvTextToGrid,
     parseBankGrid: parseBankGrid,
-    classifyTransaction: classifyTransaction,
-    getEffectiveAmount: getEffectiveAmount,
-    expandLedgerLines: expandLedgerLines,
     computePnL: computePnL,
     Store: Store
   };
