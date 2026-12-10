@@ -1,513 +1,290 @@
 /* ==========================================================================
-   SABINO CANYON SPUR — 2026 BANK STATEMENT P&L MAPPER
-   Stage 4: mom-view.js (March–February FY Comparison, Overrides & MoM PDF)
+   SABINO CANYON SPUR — 2026 BANK STATEMENT P&L MAPPER (APP 1)
+   Stage 5: mom-view.js (Month-over-Month Financial Year P&L Comparison)
    ========================================================================== */
 
 (function (window) {
   "use strict";
 
-  var Core = window.SabinoCore;
-  if (!Core) {
-    console.error("SabinoCore must be loaded before mom-view.js");
-    return;
+  var MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
   }
 
-  var selectedFyStart = null;
-
-  /* ========================================================================
-     1. SOUTH AFRICAN FINANCIAL YEAR (MARCH – FEBRUARY) HELPERS
-     ======================================================================== */
-  function getFyStartYearForYm(ym) {
-    if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return 2026;
-    var parts = ym.split("-");
-    var y = parseInt(parts[0], 10);
-    var m = parseInt(parts[1], 10);
-    return m >= 3 ? y : (y - 1);
-  }
-
-  function getFyMonthSlots(fyStartYear) {
-    var slots = [];
+  function buildFiscalYearMonths(fyStartYear) {
+    var list = [];
     for (var i = 0; i < 12; i++) {
-      var m = ((2 + i) % 12) + 1;
-      var y = m >= 3 ? fyStartYear : (fyStartYear + 1);
-      slots.push(y + "-" + String(m).padStart(2, "0"));
+      var mNum = ((2 + i) % 12) + 1; /* Mar (3) .. Dec (12), Jan (1), Feb (2) */
+      var yr = mNum >= 3 ? fyStartYear : (fyStartYear + 1);
+      var ym = yr + "-" + (mNum < 10 ? ("0" + mNum) : String(mNum));
+      list.push({
+        ym: ym,
+        label: MONTH_NAMES[mNum - 1] + " " + yr
+      });
     }
-    return slots;
+    return list;
   }
 
-  function getAvailableFiscalYears() {
-    var yearsMap = {};
-    var appState = window.SabinoApp ? window.SabinoApp.getState() : Core.Store.loadState();
-    yearsMap[getFyStartYearForYm(appState.reportingMonth || "2026-09")] = true;
-    yearsMap[2026] = true;
-
+  function getCombinedSnapshots(Core, state) {
     var snapshots = Core.Store.loadSnapshots();
+    var combined = {};
     Object.keys(snapshots).forEach(function (ym) {
-      yearsMap[getFyStartYearForYm(ym)] = true;
+      combined[ym] = snapshots[ym];
     });
-
-    var overrides = Core.Store.loadMomOverrides();
-    Object.keys(overrides).forEach(function (ym) {
-      yearsMap[getFyStartYearForYm(ym)] = true;
-    });
-
-    return Object.keys(yearsMap)
-      .map(function (k) { return parseInt(k, 10); })
-      .sort(function (a, b) { return b - a; });
+    if (state.reportingMonth && Array.isArray(state.transactions) && state.transactions.length > 0) {
+      combined[state.reportingMonth] = {
+        reportingMonth: state.reportingMonth,
+        taxBasis: state.taxBasis,
+        t1Cutoff: state.t1Cutoff,
+        transactions: state.transactions
+      };
+    }
+    return combined;
   }
 
-  function computeMonthSlotData(ym, appState, snapshots, overrides) {
-    var glTotals = {};
-    Core.CHART_OF_ACCOUNTS.forEach(function (acc) {
-      glTotals[acc.code] = 0;
+  function detectAvailableFiscalYears(state, combinedSnapshots) {
+    var fySet = {};
+    var keys = Object.keys(combinedSnapshots);
+    if (state.reportingMonth) keys.push(state.reportingMonth);
+
+    keys.forEach(function (ym) {
+      var parts = String(ym || "").split("-");
+      var yr = parseInt(parts[0], 10);
+      var mo = parseInt(parts[1], 10);
+      if (!isNaN(yr) && !isNaN(mo)) {
+        var fyStart = mo < 3 ? (yr - 1) : yr;
+        fySet[fyStart] = true;
+      }
     });
 
-    var sourceType = "EMPTY";
-    var hasData = false;
+    var years = Object.keys(fySet).map(function (y) { return parseInt(y, 10); }).sort(function (a, b) { return b - a; });
+    if (years.length === 0) years.push(2026);
+    return years;
+  }
 
-    if (overrides && overrides[ym] && Object.keys(overrides[ym]).length > 0) {
-      sourceType = "OVERRIDE";
-      hasData = true;
-      Object.keys(overrides[ym]).forEach(function (code) {
-        if (glTotals.hasOwnProperty(code)) {
-          glTotals[code] = Number(overrides[ym][code]) || 0;
-        }
-      });
-    } else if (ym === appState.reportingMonth && Array.isArray(appState.transactions) && appState.transactions.length > 0) {
-      sourceType = "ACTIVE";
-      hasData = true;
-      var activePnl = Core.computePnL(appState.transactions, {
-        taxBasis: appState.taxBasis,
-        t1Cutoff: appState.t1Cutoff
-      });
-      glTotals = activePnl.glTotals;
-    } else if (snapshots && snapshots[ym] && Array.isArray(snapshots[ym].transactions)) {
-      sourceType = "SNAPSHOT";
-      hasData = true;
-      var snapPnl = Core.computePnL(snapshots[ym].transactions, {
-        taxBasis: appState.taxBasis,
-        t1Cutoff: appState.t1Cutoff
-      });
-      glTotals = snapPnl.glTotals;
+  function renderMoMView() {
+    var Core = window.SabinoCore;
+    if (!Core) return;
+
+    var state = (window.SabinoApp && typeof window.SabinoApp.getState === "function")
+      ? window.SabinoApp.getState()
+      : Core.Store.loadState();
+
+    var combined = getCombinedSnapshots(Core, state);
+    var fySelect = document.getElementById("momFySelect");
+    var availableFys = detectAvailableFiscalYears(state, combined);
+    var prevSelected = fySelect ? parseInt(fySelect.value, 10) : NaN;
+    var activeFy = availableFys.indexOf(prevSelected) !== -1 ? prevSelected : availableFys[0];
+
+    if (fySelect) {
+      fySelect.innerHTML = availableFys.map(function (fy) {
+        var label = "FY " + fy + "/" + String(fy + 1).slice(-2) + " (Mar " + fy + " – Feb " + (fy + 1) + ")";
+        return '<option value="' + fy + '"' + (fy === activeFy ? " selected" : "") + '>' + escapeHtml(label) + '</option>';
+      }).join("");
     }
 
-    function sumSec(secId) {
-      var total = 0;
+    var fyMonths = buildFiscalYearMonths(activeFy);
+    var loadedMonthsCount = 0;
+
+    var monthlyPnLs = fyMonths.map(function (mObj) {
+      var snap = combined[mObj.ym];
+      if (!snap || !Array.isArray(snap.transactions) || snap.transactions.length === 0) {
+        return null;
+      }
+      loadedMonthsCount++;
+      return Core.computePnL(snap.transactions, {
+        taxBasis: snap.taxBasis || state.taxBasis,
+        t1Cutoff: snap.t1Cutoff !== undefined ? snap.t1Cutoff : state.t1Cutoff
+      });
+    });
+
+    var isStoreOnly = state.exportScope === "STORE_ONLY";
+    var hideZero = Boolean(state.hideZeroPnl);
+    var fyLabel = "FY " + activeFy + "/" + String(activeFy + 1).slice(-2) + " (Mar " + activeFy + " – Feb " + (activeFy + 1) + ")";
+
+    var summaryEl = document.getElementById("momSummaryStrip");
+    if (summaryEl) {
+      summaryEl.innerHTML =
+        'Active Financial Year: <strong>' + escapeHtml(fyLabel) + '</strong> &bull; ' +
+        'Months with Data: <strong>' + loadedMonthsCount + ' of 12</strong> &bull; ' +
+        'View Scope: <strong>' + (isStoreOnly ? "Store Operating View" : "Owner True View (Incl. Owner 9000 & TDK)") + '</strong>';
+    }
+
+    var fyTotalRevenue = 0;
+    monthlyPnLs.forEach(function (p) {
+      if (p) fyTotalRevenue += p.totalRevenue;
+    });
+
+    function pctStr(val) {
+      if (!fyTotalRevenue || Math.abs(fyTotalRevenue) < 0.01) return "—";
+      return ((val / fyTotalRevenue) * 100).toFixed(1) + "%";
+    }
+
+    function renderMoMSection(secId, subtotalLabel, rowClass, subClass) {
+      var sec = Core.SECTIONS.find(function (s) { return s.id === secId; });
+      var out = '<tr class="pnl-cat-header ' + (rowClass || "") + '">' +
+        '<td style="position:sticky; left:0; z-index:2; background:var(--mist-light);">' + escapeHtml(sec.title) + '</td>';
+      for (var h = 0; h < 14; h++) out += '<td></td>';
+      out += '</tr>';
+
+      var secMonthTotals = new Array(12).fill(0);
+      var secFyTotal = 0;
+
       Core.CHART_OF_ACCOUNTS.forEach(function (acc) {
-        if (acc.section === secId) {
-          total += glTotals[acc.code] || 0;
+        if (acc.section !== secId) return;
+        var rowVals = [];
+        var rowFySum = 0;
+        var rowAbsSum = 0;
+
+        for (var m = 0; m < 12; m++) {
+          var v = monthlyPnLs[m] ? (monthlyPnLs[m].glTotals[acc.code] || 0) : 0;
+          rowVals.push(v);
+          secMonthTotals[m] += v;
+          rowFySum += v;
+          rowAbsSum += Math.abs(v);
         }
+        secFyTotal += rowFySum;
+
+        if (hideZero && rowAbsSum < 0.005) return;
+
+        out += '<tr class="' + (rowClass || "") + '">' +
+          '<td style="position:sticky; left:0; z-index:1; background:inherit; white-space:nowrap;"><strong>' +
+          escapeHtml(acc.code) + '</strong> — ' + escapeHtml(acc.name) + '</td>';
+
+        for (var c = 0; c < 12; c++) {
+          out += '<td class="num">' + (monthlyPnLs[c] ? Core.formatZAR(rowVals[c]) : '<span style="color:#a0aec0;">—</span>') + '</td>';
+        }
+        out += '<td class="num"><strong>' + Core.formatZAR(rowFySum) + '</strong></td>';
+        out += '<td class="num">' + pctStr(rowFySum) + '</td>';
+        out += '</tr>';
       });
-      return total;
+
+      out += '<tr class="' + (subClass || "pnl-subtotal") + ' ' + (rowClass || "") + '">' +
+        '<td style="position:sticky; left:0; z-index:1; background:inherit;">' + escapeHtml(subtotalLabel) + '</td>';
+      for (var s = 0; s < 12; s++) {
+        out += '<td class="num">' + (monthlyPnLs[s] ? Core.formatZAR(secMonthTotals[s]) : "—") + '</td>';
+      }
+      out += '<td class="num">' + Core.formatZAR(secFyTotal) + '</td>';
+      out += '<td class="num">' + pctStr(secFyTotal) + '</td>';
+      out += '</tr>';
+
+      return out;
     }
 
-    var totalRevenue = sumSec("SEC_1");
-    var totalCogs = sumSec("SEC_2");
-    var grossProfit = totalRevenue - totalCogs;
-    var totalLabour = sumSec("SEC_3");
-    var primeCost = totalCogs + totalLabour;
-    var totalControllable = sumSec("SEC_4");
-    var controllableProfit = grossProfit - totalLabour - totalControllable;
-    var totalOccupancy = sumSec("SEC_5");
-    var ebitda = controllableProfit - totalOccupancy;
-    var totalNonOperating = sumSec("SEC_6");
-    var storeNetProfit = ebitda - totalNonOperating;
-    var totalOwnerSpend = sumSec("SEC_7");
-    var totalTdk = sumSec("SEC_TDK");
-    var trueNetSurplus = storeNetProfit - totalOwnerSpend - totalTdk;
+    function renderMoMKpiRow(label, getterFn, rowClass, extraClass) {
+      var fyTotal = 0;
+      var out = '<tr class="' + rowClass + ' ' + (extraClass || "") + '">' +
+        '<td style="position:sticky; left:0; z-index:1; background:inherit;">' + escapeHtml(label) + '</td>';
 
-    return {
-      ym: ym,
-      shortLabel: Core.formatShortMonth(ym),
-      sourceType: sourceType,
-      hasData: hasData,
-      glTotals: glTotals,
-      totalRevenue: totalRevenue,
-      totalCogs: totalCogs,
-      grossProfit: grossProfit,
-      totalLabour: totalLabour,
-      primeCost: primeCost,
-      totalControllable: totalControllable,
-      controllableProfit: controllableProfit,
-      totalOccupancy: totalOccupancy,
-      ebitda: ebitda,
-      totalNonOperating: totalNonOperating,
-      storeNetProfit: storeNetProfit,
-      totalOwnerSpend: totalOwnerSpend,
-      totalTdk: totalTdk,
-      trueNetSurplus: trueNetSurplus
-    };
-  }
-
-  function buildFiscalYearMatrix(fyStartYear) {
-    var appState = window.SabinoApp ? window.SabinoApp.getState() : Core.Store.loadState();
-    var snapshots = Core.Store.loadSnapshots();
-    var overrides = Core.Store.loadMomOverrides();
-    var slots = getFyMonthSlots(fyStartYear);
-
-    var months = slots.map(function (ym) {
-      return computeMonthSlotData(ym, appState, snapshots, overrides);
-    });
-
-    var ytdGlTotals = {};
-    Core.CHART_OF_ACCOUNTS.forEach(function (acc) {
-      ytdGlTotals[acc.code] = 0;
-    });
-
-    var ytd = {
-      ym: "YTD",
-      shortLabel: "FY YTD",
-      glTotals: ytdGlTotals,
-      totalRevenue: 0,
-      totalCogs: 0,
-      grossProfit: 0,
-      totalLabour: 0,
-      primeCost: 0,
-      totalControllable: 0,
-      controllableProfit: 0,
-      totalOccupancy: 0,
-      ebitda: 0,
-      totalNonOperating: 0,
-      storeNetProfit: 0,
-      totalOwnerSpend: 0,
-      totalTdk: 0,
-      trueNetSurplus: 0
-    };
-
-    months.forEach(function (m) {
-      Core.CHART_OF_ACCOUNTS.forEach(function (acc) {
-        ytd.glTotals[acc.code] += m.glTotals[acc.code] || 0;
-      });
-      ytd.totalRevenue += m.totalRevenue;
-      ytd.totalCogs += m.totalCogs;
-      ytd.grossProfit += m.grossProfit;
-      ytd.totalLabour += m.totalLabour;
-      ytd.primeCost += m.primeCost;
-      ytd.totalControllable += m.totalControllable;
-      ytd.controllableProfit += m.controllableProfit;
-      ytd.totalOccupancy += m.totalOccupancy;
-      ytd.ebitda += m.ebitda;
-      ytd.totalNonOperating += m.totalNonOperating;
-      ytd.storeNetProfit += m.storeNetProfit;
-      ytd.totalOwnerSpend += m.totalOwnerSpend;
-      ytd.totalTdk += m.totalTdk;
-      ytd.trueNetSurplus += m.trueNetSurplus;
-    });
-
-    return {
-      fyStartYear: fyStartYear,
-      fyLabel: "FY " + fyStartYear + "/" + (fyStartYear + 1) + " (Mar " + fyStartYear + " – Feb " + (fyStartYear + 1) + ")",
-      months: months,
-      ytd: ytd
-    };
-  }
-
-  /* ========================================================================
-     2. RENDER MONTH-OVER-MONTH P&L TABLE
-     ======================================================================== */
-  function syncFyDropdown() {
-    var sel = document.getElementById("momFySelect");
-    if (!sel) return;
-    var years = getAvailableFiscalYears();
-    if (!selectedFyStart || years.indexOf(selectedFyStart) === -1) {
-      var appState = window.SabinoApp ? window.SabinoApp.getState() : Core.Store.loadState();
-      selectedFyStart = getFyStartYearForYm(appState.reportingMonth || "2026-09");
-    }
-
-    sel.innerHTML = years.map(function (y) {
-      var selAttr = y === selectedFyStart ? " selected" : "";
-      return '<option value="' + y + '"' + selAttr + '>FY ' + y + '/' + (y + 1) + ' (Mar ' + y + ' – Feb ' + (y + 1) + ')</option>';
-    }).join("");
-  }
-
-  function render() {
-    syncFyDropdown();
-    var container = document.getElementById("momTableContainer");
-    if (!container) return;
-
-    var appState = window.SabinoApp ? window.SabinoApp.getState() : Core.Store.loadState();
-    var detailMode = (document.getElementById("momDetailSelect") || {}).value || "DETAILED";
-    var showPct = Boolean((document.getElementById("momShowPctToggle") || {}).checked);
-    var hideZero = Boolean(appState.hideZeroPnl);
-    var esc = window.SabinoApp ? window.SabinoApp.escapeHtml : function (s) { return String(s || ""); };
-
-    var matrix = buildFiscalYearMatrix(selectedFyStart);
-    var cols = matrix.months.concat([matrix.ytd]);
-
-    function formatCell(val, revVal) {
-      var num = Number(val) || 0;
-      var zar = Core.formatZAR(num);
-      if (!showPct) return zar;
-      var pct = (revVal && Math.abs(revVal) >= 0.01) ? (((num / revVal) * 100).toFixed(1) + "%") : "—";
-      return '<div>' + zar + '</div><div style="font-size:10.5px; color:var(--text-muted); font-weight:500;">' + pct + '</div>';
+      for (var m = 0; m < 12; m++) {
+        if (monthlyPnLs[m]) {
+          var v = getterFn(monthlyPnLs[m]);
+          fyTotal += v;
+          out += '<td class="num">' + Core.formatZAR(v) + '</td>';
+        } else {
+          out += '<td class="num">—</td>';
+        }
+      }
+      out += '<td class="num">' + Core.formatZAR(fyTotal) + '</td>';
+      out += '<td class="num">' + pctStr(fyTotal) + '</td>';
+      out += '</tr>';
+      return out;
     }
 
     var html = '<table><thead><tr>' +
-      '<th class="col-gl" style="width:72px;">GL</th>' +
-      '<th style="min-width:220px;">Account / Category</th>';
-
-    matrix.months.forEach(function (m) {
-      var tag = m.sourceType === "ACTIVE" ? " *"
-        : m.sourceType === "SNAPSHOT" ? " •"
-        : m.sourceType === "OVERRIDE" ? " ✎"
-        : "";
-      html += '<th class="num" style="min-width:105px;">' + esc(m.shortLabel + tag) + '</th>';
+      '<th style="position:sticky; left:0; z-index:3; min-width:270px;">Account / Category</th>';
+    fyMonths.forEach(function (mObj) {
+      html += '<th class="num" style="min-width:118px;">' + escapeHtml(mObj.label) + '</th>';
     });
-    html += '<th class="num" style="min-width:118px; background-color:var(--slate-dark);">FY YTD</th>';
+    html += '<th class="num" style="min-width:135px;">FY Total (ZAR)</th>';
+    html += '<th class="num" style="min-width:95px;">% Turnover</th>';
     html += '</tr></thead><tbody>';
 
-    function renderSection(secId, subtotalKey, subtotalLabel, secClass, customSubClass) {
-      var sec = Core.SECTIONS.find(function (s) { return s.id === secId; });
-      var out = "";
+    html += renderMoMSection("SEC_1", "TOTAL REVENUE (NET TURNOVER)", "", "");
+    html += renderMoMSection("SEC_2", "TOTAL COST OF SALES", "", "");
+    html += renderMoMKpiRow("GROSS PROFIT", function (p) { return p.grossProfit; }, "pnl-kpi-row", "");
 
-      if (detailMode === "DETAILED") {
-        out += '<tr class="pnl-cat-header ' + (secClass || "") + '">' +
-          '<td class="col-gl">' + esc(sec.codeRange) + '</td>' +
-          '<td colspan="14">' + esc(sec.title) + '</td>' +
-          '</tr>';
+    html += renderMoMSection("SEC_3", "TOTAL LABOUR & PEOPLE COSTS", "", "");
+    html += renderMoMKpiRow("PRIME COST (COGS + LABOUR)", function (p) { return p.primeCost; }, "pnl-subtotal", "");
 
-        Core.CHART_OF_ACCOUNTS.forEach(function (acc) {
-          if (acc.section !== secId) return;
-          var ytdVal = matrix.ytd.glTotals[acc.code] || 0;
-          var anyNonZero = cols.some(function (c) { return Math.abs(c.glTotals[acc.code] || 0) >= 0.005; });
-          if (hideZero && !anyNonZero && Math.abs(ytdVal) < 0.005) return;
+    html += renderMoMSection("SEC_4", "TOTAL CONTROLLABLE OPERATING EXPENSES", "", "");
+    html += renderMoMKpiRow("CONTROLLABLE PROFIT", function (p) { return p.controllableProfit; }, "pnl-kpi-row", "");
 
-          out += '<tr class="' + (secClass || "") + '">' +
-            '<td class="col-gl"><strong>' + esc(acc.code) + '</strong></td>' +
-            '<td>' + esc(acc.name) + '</td>';
+    html += renderMoMSection("SEC_5", "TOTAL OCCUPANCY & FIXED OVERHEADS", "", "");
+    html += renderMoMKpiRow("EBITDA", function (p) { return p.ebitda; }, "pnl-subtotal", "");
 
-          cols.forEach(function (c) {
-            out += '<td class="num">' + formatCell(c.glTotals[acc.code] || 0, c.totalRevenue) + '</td>';
-          });
-          out += '</tr>';
-        });
-      }
+    html += renderMoMSection("SEC_6", "TOTAL NON-OPERATING & FINANCE COSTS", "", "");
+    html += renderMoMKpiRow("NET PROFIT BEFORE TAX (Store Operating P&L)", function (p) { return p.storeNetProfit; }, "pnl-kpi-row", "");
 
-      var subCls = customSubClass || "pnl-subtotal";
-      out += '<tr class="' + subCls + ' ' + (secClass || "") + '">' +
-        '<td class="col-gl"></td>' +
-        '<td>' + esc(subtotalLabel) + '</td>';
-
-      cols.forEach(function (c) {
-        out += '<td class="num">' + formatCell(c[subtotalKey], c.totalRevenue) + '</td>';
-      });
-      out += '</tr>';
-      return out;
+    if (!isStoreOnly) {
+      html += renderMoMSection("SEC_7", "TOTAL OWNER & PERSONAL EXPENDITURE", "section-7-owner", "");
+      html += renderMoMSection("SEC_TDK", "TOTAL TDK", "section-tdk", "pnl-tdk-total");
+      html += renderMoMKpiRow("NET SURPLUS (AFTER OWNER & TDK)", function (p) { return p.trueNetSurplus; }, "pnl-owner-total", "section-7-owner section-tdk");
     }
-
-    function renderMetricRow(label, metricKey, rowCls, extraSecCls) {
-      var out = '<tr class="' + rowCls + ' ' + (extraSecCls || "") + '">' +
-        '<td class="col-gl"></td>' +
-        '<td>' + esc(label) + '</td>';
-      cols.forEach(function (c) {
-        out += '<td class="num">' + formatCell(c[metricKey], c.totalRevenue) + '</td>';
-      });
-      out += '</tr>';
-      return out;
-    }
-
-    html += renderSection("SEC_1", "totalRevenue", "TOTAL REVENUE (NET TURNOVER)", "", "");
-    html += renderSection("SEC_2", "totalCogs", "TOTAL COST OF SALES", "", "");
-    html += renderMetricRow("GROSS PROFIT", "grossProfit", "pnl-kpi-row", "");
-
-    html += renderSection("SEC_3", "totalLabour", "TOTAL LABOUR & PEOPLE COSTS", "", "");
-    html += renderMetricRow("PRIME COST (COGS + LABOUR)", "primeCost", "pnl-subtotal", "");
-
-    html += renderSection("SEC_4", "totalControllable", "TOTAL CONTROLLABLE OPERATING EXPENSES", "", "");
-    html += renderMetricRow("CONTROLLABLE PROFIT", "controllableProfit", "pnl-kpi-row", "");
-
-    html += renderSection("SEC_5", "totalOccupancy", "TOTAL OCCUPANCY & FIXED OVERHEADS", "", "");
-    html += renderMetricRow("EBITDA", "ebitda", "pnl-subtotal", "");
-
-    html += renderSection("SEC_6", "totalNonOperating", "TOTAL NON-OPERATING & FINANCE COSTS", "", "");
-    html += renderMetricRow("NET PROFIT BEFORE TAX (Store Operating P&L)", "storeNetProfit", "pnl-kpi-row", "");
-
-    /* Section 7: Owner & Personal Expenditure (9010-9090) */
-    html += renderSection("SEC_7", "totalOwnerSpend", "TOTAL OWNER & PERSONAL EXPENDITURE", "section-7-owner", "");
-
-    /* Section TDK: Dedicated Knysna / TDK Category */
-    html += renderSection("SEC_TDK", "totalTdk", "TOTAL TDK", "section-tdk", "pnl-tdk-total");
-
-    /* Combined Net Surplus after Owner & TDK */
-    html += renderMetricRow("NET SURPLUS (AFTER OWNER & TDK)", "trueNetSurplus", "pnl-owner-total", "section-7-owner section-tdk");
 
     html += '</tbody></table>';
-    html += '<div class="no-print" style="padding:8px 12px; font-size:11.5px; color:var(--text-muted); background:var(--canvas-bg); border-top:1px solid var(--border-subtle);">' +
-      'Column Markers: <strong>*</strong> Active Loaded Statement &nbsp;|&nbsp; <strong>•</strong> Saved Monthly Snapshot &nbsp;|&nbsp; <strong>✎</strong> Manual Slot Override' +
-      '</div>';
-
-    container.innerHTML = html;
-  }
-
-  /* ========================================================================
-     3. MANUAL SLOT OVERRIDES MODAL (ANY MONTH IN SELECTED FY)
-     ======================================================================== */
-  function populateOverrideInputsForMonth(ym) {
-    var container = document.getElementById("overrideInputsContainer");
-    if (!container) return;
-
-    var appState = window.SabinoApp ? window.SabinoApp.getState() : Core.Store.loadState();
-    var snapshots = Core.Store.loadSnapshots();
-    var overrides = Core.Store.loadMomOverrides();
-    var slotData = computeMonthSlotData(ym, appState, snapshots, overrides);
-    var esc = window.SabinoApp ? window.SabinoApp.escapeHtml : function (s) { return String(s || ""); };
-
-    var html = '<table style="margin-top:8px;"><thead><tr>' +
-      '<th style="width:80px;">GL</th><th>Account Name</th><th class="num" style="width:150px;">Amount (ZAR)</th>' +
-      '</tr></thead><tbody>';
-
-    Core.SECTIONS.forEach(function (sec) {
-      if (sec.id === "SEC_8") return;
-      html += '<tr class="pnl-cat-header"><td colspan="3">' + esc(sec.title + " (" + sec.codeRange + ")") + '</td></tr>';
-      Core.CHART_OF_ACCOUNTS.forEach(function (acc) {
-        if (acc.section !== sec.id) return;
-        var val = slotData.glTotals[acc.code] || 0;
-        html += '<tr>' +
-          '<td><strong>' + esc(acc.code) + '</strong></td>' +
-          '<td>' + esc(acc.name) + '</td>' +
-          '<td class="num"><input type="number" step="0.01" class="mom-ov-input" data-gl="' + esc(acc.code) + '" value="' + (Math.abs(val) >= 0.005 ? val.toFixed(2) : "") + '" placeholder="0.00" style="width:130px; text-align:right;" /></td>' +
-          '</tr>';
-      });
-    });
-
-    html += '</tbody></table>';
-    container.innerHTML = html;
-  }
-
-  function openMomOverrideModal() {
-    syncFyDropdown();
-    var slots = getFyMonthSlots(selectedFyStart);
-    var slotSel = document.getElementById("overrideMonthSlotSelect");
-    var appState = window.SabinoApp ? window.SabinoApp.getState() : Core.Store.loadState();
-    var defaultSlot = slots.indexOf(appState.reportingMonth) !== -1 ? appState.reportingMonth : slots[0];
-
-    slotSel.innerHTML = slots.map(function (ym) {
-      var sel = ym === defaultSlot ? " selected" : "";
-      return '<option value="' + ym + '"' + sel + '>' + ym + ' (' + Core.formatMonthLabel(ym) + ')</option>';
-    }).join("");
-
-    populateOverrideInputsForMonth(defaultSlot);
-    document.getElementById("momOverrideModal").classList.add("open");
-  }
-
-  /* ========================================================================
-     4. MOM PDF PRINT HANDLER (NO GENERATED SUBLINE)
-     ======================================================================== */
-  function triggerMomPdfPrint() {
-    syncFyDropdown();
-    var appState = window.SabinoApp ? window.SabinoApp.getState() : Core.Store.loadState();
-    document.body.classList.add("print-mode-mom");
-    document.body.classList.toggle("export-store-only", appState.exportScope === "STORE_ONLY");
-    document.getElementById("printTitle").textContent =
-      "Sabino Canyon Spur - Month-over-Month Income Statement (FY " + selectedFyStart + "/" + (selectedFyStart + 1) + ")";
-
-    if (window.SabinoApp && typeof window.SabinoApp.switchTab === "function") {
-      window.SabinoApp.switchTab("tab-mom");
+    var container = document.getElementById("momTableContainer");
+    if (container) {
+      container.innerHTML = html;
     }
-    render();
-
-    setTimeout(function () {
-      window.print();
-    }, 80);
   }
 
-  /* ========================================================================
-     5. EVENT WIRING
-     ======================================================================== */
-  function initMomEvents() {
+  function initMoMEvents() {
     var fySel = document.getElementById("momFySelect");
     if (fySel) {
-      fySel.addEventListener("change", function (e) {
-        selectedFyStart = parseInt(e.target.value, 10);
-        render();
-      });
+      fySel.addEventListener("change", renderMoMView);
     }
-
-    var detSel = document.getElementById("momDetailSelect");
-    if (detSel) detSel.addEventListener("change", render);
-
-    var pctToggle = document.getElementById("momShowPctToggle");
-    if (pctToggle) pctToggle.addEventListener("change", render);
-
-    var btnOvModal = document.getElementById("btnMomManualOverrideModal");
-    if (btnOvModal) btnOvModal.addEventListener("click", openMomOverrideModal);
-
-    var slotSel = document.getElementById("overrideMonthSlotSelect");
-    if (slotSel) {
-      slotSel.addEventListener("change", function (e) {
-        populateOverrideInputsForMonth(e.target.value);
-      });
+    var refreshBtn = document.getElementById("btnRefreshMom");
+    if (refreshBtn) {
+      refreshBtn.addEventListener("click", renderMoMView);
     }
+    var pdfBtn = document.getElementById("btnExportMomPdf");
+    if (pdfBtn) {
+      pdfBtn.addEventListener("click", function () {
+        var Core = window.SabinoCore;
+        var fySelect = document.getElementById("momFySelect");
+        var fyLabel = fySelect && fySelect.options[fySelect.selectedIndex]
+          ? fySelect.options[fySelect.selectedIndex].text
+          : "Financial Year";
 
-    var btnSaveOv = document.getElementById("btnSaveMonthOverride");
-    if (btnSaveOv) {
-      btnSaveOv.addEventListener("click", function () {
-        var ym = document.getElementById("overrideMonthSlotSelect").value;
-        if (!ym) return;
-        var overrides = Core.Store.loadMomOverrides();
-        var map = {};
-        document.querySelectorAll("#overrideInputsContainer .mom-ov-input").forEach(function (inp) {
-          var v = parseFloat(inp.value);
-          if (!isNaN(v) && Math.abs(v) >= 0.005) {
-            map[inp.getAttribute("data-gl")] = Number(v.toFixed(2));
-          }
-        });
-        if (Object.keys(map).length > 0) {
-          overrides[ym] = map;
-        } else {
-          delete overrides[ym];
+        document.body.classList.add("print-mode-mom");
+        document.getElementById("printTitle").textContent =
+          "Sabino Canyon Spur - Month-over-Month Income Statement (" + fyLabel + ")";
+        document.getElementById("printSubline").textContent = Core ? Core.formatGeneratedDate() : "";
+
+        if (window.SabinoApp && typeof window.SabinoApp.switchTab === "function") {
+          window.SabinoApp.switchTab("tab-mom");
         }
-        Core.Store.saveMomOverrides(overrides);
-        document.getElementById("momOverrideModal").classList.remove("open");
-        render();
+        setTimeout(function () {
+          window.print();
+          document.body.classList.remove("print-mode-mom");
+        }, 80);
       });
     }
-
-    var btnClearOv = document.getElementById("btnClearMonthOverride");
-    if (btnClearOv) {
-      btnClearOv.addEventListener("click", function () {
-        var ym = document.getElementById("overrideMonthSlotSelect").value;
-        if (!ym) return;
-        var overrides = Core.Store.loadMomOverrides();
-        delete overrides[ym];
-        Core.Store.saveMomOverrides(overrides);
-        populateOverrideInputsForMonth(ym);
-        render();
-      });
-    }
-
-    var btnMomPdf = document.getElementById("btnExportMomPdf");
-    if (btnMomPdf) btnMomPdf.addEventListener("click", triggerMomPdfPrint);
-
-    var btnMomXlsx = document.getElementById("btnExportMomXlsx");
-    if (btnMomXlsx) {
-      btnMomXlsx.addEventListener("click", function () {
+    var xlsxBtn = document.getElementById("btnExportMomXlsx");
+    if (xlsxBtn) {
+      xlsxBtn.addEventListener("click", function () {
         if (window.SabinoExcel && typeof window.SabinoExcel.exportMomWorkbook === "function") {
-          window.SabinoExcel.exportMomWorkbook(selectedFyStart);
+          window.SabinoExcel.exportMomWorkbook();
         } else {
-          alert("Excel export module is loading.");
+          alert("Excel export module is still loading.");
         }
       });
     }
-
-    window.addEventListener("afterprint", function () {
-      document.body.classList.remove("print-mode-mom");
-    });
   }
 
   window.SabinoMoM = {
-    render: render,
-    getAvailableFiscalYears: getAvailableFiscalYears,
-    buildFiscalYearMatrix: buildFiscalYearMatrix,
-    getSelectedFyStart: function () {
-      syncFyDropdown();
-      return selectedFyStart;
-    }
+    render: renderMoMView
   };
 
   document.addEventListener("DOMContentLoaded", function () {
-    initMomEvents();
-    render();
+    initMoMEvents();
+    renderMoMView();
   });
 
 })(window);
