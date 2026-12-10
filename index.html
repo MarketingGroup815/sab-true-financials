@@ -3,103 +3,90 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#3B5266" />
-  <title>Sabino Canyon Spur — 2026 Bank Statement P&L Mapper</title>
-
-  <!-- Inline Geometric Ledger Favicon (Pastel Male Slate Blue) -->
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%233B5266'/%3E%3Crect x='14' y='16' width='36' height='6' rx='3' fill='%23DCE5EE'/%3E%3Crect x='14' y='29' width='24' height='6' rx='3' fill='%23DDECE3'/%3E%3Crect x='14' y='42' width='30' height='6' rx='3' fill='%23EFECE6'/%3E%3C/svg%3E" />
-
+  <title>Sabino Canyon Spur — 2026 Bank Statement P&amp;L Mapper</title>
   <style>
-    /* ==========================================================================
-       PASTEL MALE DESIGN TOKENS
-       ========================================================================== */
+    /* ========================================================================
+       SABINO CANYON SPUR — 2026 BANK STATEMENT P&L MAPPER (APP 1)
+       Embedded Stylesheet (5-File Repository Architecture — No styles.css Needed)
+       ======================================================================== */
     :root {
-      --slate-primary: #3B5266;
-      --slate-dark: #2B3D4D;
-      --steel-accent: #5C7A99;
-      --steel-hover: #4A6682;
-      --mist-subtotal: #DCE5EE;
-      --mist-light: #EAF0F6;
-      --sage-positive: #DDECE3;
-      --sage-text: #234E36;
-      --sand-owner: #EFECE6;
-      --sand-text: #33383F;
-      --tdk-ice: #E1ECF2;
-      --tdk-text: #29485C;
-      --terracotta-alert: #F5DFDC;
-      --terracotta-text: #9B3B34;
-      --canvas-bg: #F4F6F8;
-      --card-bg: #FFFFFF;
-      --border-subtle: #D5DEE6;
-      --text-main: #1E293B;
-      --text-muted: #5A6B7C;
-      --shadow-sm: 0 1px 3px rgba(30, 41, 59, 0.06);
-      --shadow-md: 0 4px 12px rgba(30, 41, 59, 0.08);
-      --radius-sm: 6px;
-      --radius-md: 10px;
-      --radius-lg: 14px;
+      --navy-primary: #1b365d;
+      --navy-dark: #132744;
+      --gold-accent: #c59b27;
+      --steel-accent: #3a6073;
+      --mist-light: #eef3f7;
+
+      --sage-accent: #2e7d4f;
+      --sage-light: #eaf5ee;
+      --sage-text: #1e6b3b;
+
+      --terracotta-accent: #c0392b;
+      --terracotta-light: #fdf0ed;
+      --terracotta-text: #9e2a1c;
+
+      --owner-bg: #f6f2fa;
+      --owner-total-bg: #e6dcf2;
+      --owner-text: #361d54;
+
+      --tdk-bg: #eef7f6;
+      --tdk-total-bg: #d9ecea;
+      --tdk-text: #1d4044;
+
+      --recon-bg: #f4f6f8;
+      --recon-total-bg: #e8edf2;
+
+      --bg-page: #f4f6f9;
+      --bg-card: #ffffff;
+      --border-subtle: #d5dee6;
+      --text-main: #1c2833;
+      --text-muted: #5d6d7e;
     }
 
     * {
       box-sizing: border-box;
-      margin: 0;
-      padding: 0;
     }
 
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background-color: var(--canvas-bg);
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+      background-color: var(--bg-page);
       color: var(--text-main);
+      font-size: 13.5px;
       line-height: 1.45;
-      font-size: 14px;
-      -webkit-font-smoothing: antialiased;
     }
 
-    /* ==========================================================================
-       HEADER & NAVIGATION
-       ========================================================================== */
+    /* ========================================================================
+       1. TOP HEADER & NAVIGATION TABS
+       ======================================================================== */
     .app-header {
-      background: linear-gradient(135deg, var(--slate-primary) 0%, var(--slate-dark) 100%);
-      color: #FFFFFF;
-      padding: 14px 24px;
+      background: linear-gradient(135deg, var(--navy-dark), var(--navy-primary));
+      color: #ffffff;
+      padding: 14px 22px;
+      border-bottom: 3px solid var(--gold-accent);
+    }
+
+    .header-inner {
+      max-width: 1380px;
+      margin: 0 auto;
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      box-shadow: var(--shadow-md);
-    }
-
-    .brand-block {
-      display: flex;
       align-items: center;
       gap: 12px;
     }
 
-    .brand-badge {
-      width: 38px;
-      height: 38px;
-      border-radius: 9px;
-      background-color: rgba(255, 255, 255, 0.14);
-      border: 1px solid rgba(255, 255, 255, 0.25);
-      display: flex;
-      align-items: center;
-      justify-content: center;
+    .header-title-group h1 {
+      margin: 0;
+      font-size: 19px;
       font-weight: 700;
-      font-size: 15px;
-      letter-spacing: 0.5px;
-      color: #FFFFFF;
+      letter-spacing: 0.2px;
     }
 
-    .brand-title {
-      font-size: 17px;
-      font-weight: 700;
-      letter-spacing: -0.2px;
-    }
-
-    .brand-subtitle {
+    .header-title-group p {
+      margin: 2px 0 0 0;
       font-size: 12px;
-      color: #CBD7E3;
+      opacity: 0.86;
     }
 
     .header-actions {
@@ -109,76 +96,79 @@
       gap: 8px;
     }
 
-    .period-pill {
-      background-color: rgba(221, 236, 227, 0.18);
-      border: 1px solid rgba(221, 236, 227, 0.4);
-      color: #EAF6EF;
-      padding: 5px 11px;
+    .period-badge {
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      padding: 4px 11px;
       border-radius: 999px;
       font-size: 12px;
       font-weight: 600;
     }
 
-    .nav-tabs {
-      background-color: var(--card-bg);
+    .nav-bar {
+      background: #ffffff;
       border-bottom: 1px solid var(--border-subtle);
-      padding: 0 24px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
+      padding: 0 22px;
       position: sticky;
       top: 0;
       z-index: 40;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+    }
+
+    .nav-inner {
+      max-width: 1380px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
     }
 
     .nav-tab {
-      appearance: none;
       background: transparent;
       border: none;
       border-bottom: 3px solid transparent;
-      padding: 12px 15px;
+      padding: 11px 15px;
       font-size: 13px;
       font-weight: 600;
       color: var(--text-muted);
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+      gap: 6px;
+      transition: color 0.15s ease, border-color 0.15s ease;
     }
 
     .nav-tab:hover {
-      color: var(--slate-primary);
-      background-color: var(--mist-light);
+      color: var(--navy-primary);
+      background: var(--mist-light);
     }
 
     .nav-tab.active {
-      color: var(--slate-primary);
-      border-bottom-color: var(--steel-accent);
-      background-color: rgba(220, 229, 238, 0.25);
+      color: var(--navy-primary);
+      border-bottom-color: var(--navy-primary);
+      background: #f8fafc;
     }
 
-    .tab-badge {
-      background-color: var(--terracotta-alert);
-      color: var(--terracotta-text);
+    .badge-count {
+      background: var(--terracotta-accent);
+      color: #ffffff;
       font-size: 11px;
       font-weight: 700;
       padding: 1px 7px;
       border-radius: 999px;
     }
 
-    .tab-badge.zero {
-      background-color: var(--sage-positive);
-      color: var(--sage-text);
+    .badge-count.zero {
+      background: var(--sage-accent);
     }
 
-    /* ==========================================================================
-       MAIN CONTAINER & CARDS
-       ========================================================================== */
+    /* ========================================================================
+       2. MAIN CONTAINER, CARDS & CONTROLS
+       ======================================================================== */
     .main-container {
-      max-width: 1440px;
-      margin: 0 auto;
-      padding: 20px 24px 48px;
+      max-width: 1380px;
+      margin: 18px auto 40px auto;
+      padding: 0 22px;
     }
 
     .tab-panel {
@@ -190,112 +180,121 @@
     }
 
     .card {
-      background-color: var(--card-bg);
+      background: var(--bg-card);
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
+      border-radius: 10px;
       padding: 18px 20px;
-      margin-bottom: 18px;
-      box-shadow: var(--shadow-sm);
+      margin-bottom: 16px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
     }
 
     .card-header {
+      margin-bottom: 12px;
+    }
+
+    .card-header h2 {
+      margin: 0;
+      font-size: 16.5px;
+      color: var(--navy-primary);
+    }
+
+    .inline-row {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
       gap: 12px;
-      margin-bottom: 14px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--mist-light);
+      margin-top: 12px;
     }
 
-    .card-title {
-      font-size: 15px;
-      font-weight: 700;
-      color: var(--slate-primary);
-    }
-
-    /* ==========================================================================
-       BUTTONS & FORM CONTROLS
-       ========================================================================== */
-    .btn {
-      appearance: none;
+    .control-box {
+      background: #fafbfd;
       border: 1px solid var(--border-subtle);
-      background-color: var(--card-bg);
-      color: var(--text-main);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .control-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      color: var(--text-muted);
+    }
+
+    .summary-strip {
+      background: var(--mist-light);
+      border: 1px solid var(--border-subtle);
+      border-radius: 7px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+    }
+
+    /* ========================================================================
+       3. BUTTONS, INPUTS & UPLOAD DROP ZONE
+       ======================================================================== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
       padding: 7px 13px;
-      border-radius: var(--radius-sm);
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background: #ffffff;
+      color: var(--text-main);
       font-size: 12.5px;
       font-weight: 600;
       cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      transition: all 0.15s ease;
+      transition: background 0.15s ease, border-color 0.15s ease;
     }
 
     .btn:hover {
-      background-color: var(--mist-light);
-      border-color: var(--steel-accent);
+      background: var(--mist-light);
+      border-color: #b8c7d4;
+    }
+
+    .btn-sm {
+      padding: 4px 10px;
+      font-size: 12px;
     }
 
     .btn-primary {
-      background-color: var(--steel-accent);
-      border-color: var(--steel-accent);
-      color: #FFFFFF;
+      background: var(--navy-primary);
+      border-color: var(--navy-primary);
+      color: #ffffff;
     }
 
     .btn-primary:hover {
-      background-color: var(--steel-hover);
-      border-color: var(--steel-hover);
-    }
-
-    .btn-slate {
-      background-color: var(--slate-primary);
-      border-color: var(--slate-primary);
-      color: #FFFFFF;
-    }
-
-    .btn-slate:hover {
-      background-color: var(--slate-dark);
+      background: #27497a;
     }
 
     .btn-sage {
-      background-color: var(--sage-positive);
-      border-color: #B7D7C4;
-      color: var(--sage-text);
+      background: var(--sage-accent);
+      border-color: var(--sage-accent);
+      color: #ffffff;
     }
 
     .btn-sage:hover {
-      background-color: #CEE3D6;
+      background: #246640;
     }
 
     .btn-danger {
-      background-color: var(--terracotta-alert);
-      border-color: #E7BFBA;
+      background: var(--terracotta-light);
+      border-color: #e6b0aa;
       color: var(--terracotta-text);
     }
 
     .btn-danger:hover {
-      background-color: #EED0CC;
-    }
-
-    .btn-header {
-      background-color: rgba(255, 255, 255, 0.12);
-      border-color: rgba(255, 255, 255, 0.25);
-      color: #FFFFFF;
-      font-size: 12px;
-      padding: 6px 11px;
-    }
-
-    .btn-header:hover {
-      background-color: rgba(255, 255, 255, 0.22);
-      border-color: rgba(255, 255, 255, 0.45);
-    }
-
-    .btn-sm {
-      padding: 4px 9px;
-      font-size: 11.5px;
+      background: #fae0db;
     }
 
     input[type="text"],
@@ -303,120 +302,92 @@
     input[type="date"],
     input[type="month"],
     select {
+      padding: 6px 9px;
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-sm);
-      padding: 6px 10px;
+      border-radius: 6px;
       font-size: 13px;
-      color: var(--text-main);
-      background-color: #FFFFFF;
       font-family: inherit;
+      color: var(--text-main);
+      background: #ffffff;
     }
 
     input:focus,
     select:focus {
       outline: none;
       border-color: var(--steel-accent);
-      box-shadow: 0 0 0 3px rgba(92, 122, 153, 0.16);
+      box-shadow: 0 0 0 2px rgba(58, 96, 115, 0.15);
     }
 
-    .checkbox-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--text-main);
-      cursor: pointer;
-      user-select: none;
-    }
-
-    .checkbox-label input[type="checkbox"] {
-      width: 15px;
-      height: 15px;
-      accent-color: var(--steel-accent);
-      cursor: pointer;
-    }
-
-    /* ==========================================================================
-       DASHBOARD DROPZONE & CONTROLS
-       ========================================================================== */
-    .dropzone {
-      border: 2px dashed var(--steel-accent);
-      background-color: var(--mist-light);
-      border-radius: var(--radius-md);
-      padding: 26px 20px;
+    .drop-zone {
+      border: 2px dashed #9fb3c8;
+      background: #f8fbfe;
+      border-radius: 10px;
+      padding: 20px;
       text-align: center;
       cursor: pointer;
-      transition: background-color 0.15s ease, border-color 0.15s ease;
+      transition: background 0.15s ease, border-color 0.15s ease;
     }
 
-    .dropzone:hover,
-    .dropzone.dragover {
-      background-color: var(--mist-subtotal);
-      border-color: var(--slate-primary);
-    }
-
-    .dropzone-title {
-      font-size: 15px;
-      font-weight: 700;
-      color: var(--slate-primary);
-      margin-bottom: 4px;
-    }
-
-    .dropzone-sub {
-      font-size: 12.5px;
-      color: var(--text-muted);
-    }
-
-    .status-strip {
-      margin-top: 12px;
-      padding: 10px 14px;
-      border-radius: var(--radius-sm);
-      background-color: var(--canvas-bg);
-      border: 1px solid var(--border-subtle);
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      font-size: 12.5px;
+    .drop-zone:hover,
+    .drop-zone.dragover {
+      background: var(--mist-light);
+      border-color: var(--navy-primary);
     }
 
     .audit-badge {
-      padding: 3px 10px;
+      display: inline-block;
+      padding: 4px 10px;
       border-radius: 999px;
+      font-size: 12px;
       font-weight: 700;
-      font-size: 11.5px;
     }
 
     .audit-badge.ok {
-      background-color: var(--sage-positive);
+      background: var(--sage-light);
       color: var(--sage-text);
+      border: 1px solid #b7dfc5;
     }
 
     .audit-badge.warn {
-      background-color: var(--terracotta-alert);
+      background: var(--terracotta-light);
       color: var(--terracotta-text);
+      border: 1px solid #f0bdb6;
     }
 
-    .controls-grid {
+    /* ========================================================================
+       4. KPI SUMMARY CARDS
+       ======================================================================== */
+    .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-      gap: 14px;
-      margin-top: 14px;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
     }
 
-    .control-box {
-      background-color: var(--canvas-bg);
+    .kpi-card {
+      background: #ffffff;
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-sm);
-      padding: 11px 13px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
+      border-radius: 10px;
+      padding: 13px 15px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
     }
 
-    .control-label {
+    .kpi-card.kpi-sage {
+      background: var(--sage-light);
+      border-color: #b7dfc5;
+    }
+
+    .kpi-card.kpi-terracotta {
+      background: var(--terracotta-light);
+      border-color: #f0bdb6;
+    }
+
+    .kpi-card.kpi-mist {
+      background: var(--mist-light);
+      border-color: #c2d4e3;
+    }
+
+    .kpi-label {
       font-size: 11px;
       font-weight: 700;
       text-transform: uppercase;
@@ -424,320 +395,258 @@
       color: var(--text-muted);
     }
 
-    .inline-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-
-    /* ==========================================================================
-       EXECUTIVE KPI CARDS (PASTEL MALE PALETTE)
-       ========================================================================== */
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 14px;
-      margin-bottom: 18px;
-    }
-
-    .kpi-card {
-      background-color: var(--card-bg);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      padding: 15px 16px;
-      box-shadow: var(--shadow-sm);
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-
-    .kpi-card.kpi-sage {
-      background-color: var(--sage-positive);
-      border-color: #BFD9C9;
-    }
-
-    .kpi-card.kpi-sand {
-      background-color: var(--sand-owner);
-      border-color: #DDD7CC;
-    }
-
-    .kpi-card.kpi-mist {
-      background-color: var(--mist-light);
-      border-color: #C7D5E3;
-    }
-
-    .kpi-card.kpi-terracotta {
-      background-color: var(--terracotta-alert);
-      border-color: #E5C2BD;
-    }
-
-    .kpi-title {
-      font-size: 11.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.4px;
-      color: var(--text-muted);
-    }
-
-    .kpi-card.kpi-sage .kpi-title { color: var(--sage-text); }
-    .kpi-card.kpi-sand .kpi-title { color: var(--sand-text); }
-    .kpi-card.kpi-terracotta .kpi-title { color: var(--terracotta-text); }
-
     .kpi-value {
-      font-size: 21px;
+      font-size: 19px;
       font-weight: 800;
+      color: var(--navy-primary);
+      margin: 4px 0;
       font-variant-numeric: tabular-nums;
-      color: var(--slate-primary);
     }
 
-    .kpi-card.kpi-sage .kpi-value { color: var(--sage-text); }
-    .kpi-card.kpi-sand .kpi-value { color: var(--sand-text); }
-    .kpi-card.kpi-terracotta .kpi-value { color: var(--terracotta-text); }
+    .kpi-sage .kpi-value {
+      color: var(--sage-text);
+    }
+
+    .kpi-terracotta .kpi-value {
+      color: var(--terracotta-text);
+    }
 
     .kpi-sub {
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--text-muted);
     }
 
-    /* ==========================================================================
-       TABLES (INCOME STATEMENT, AUDIT, BRIDGE, MOM, GL REF)
-       ========================================================================== */
-    .toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 14px;
-    }
-
-    .toolbar-group {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .table-wrap {
+    /* ========================================================================
+       5. TABLES, INCOME STATEMENT SECTIONS & DRILL-DOWNS
+       ======================================================================== */
+    .table-responsive {
       width: 100%;
       overflow-x: auto;
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-sm);
     }
 
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 13px;
-      background-color: #FFFFFF;
+      background: #ffffff;
     }
 
     th {
-      background-color: var(--slate-primary);
-      color: #FFFFFF;
-      font-weight: 600;
+      background: var(--navy-primary);
+      color: #ffffff;
       text-align: left;
-      padding: 9px 12px;
-      white-space: nowrap;
-      border-bottom: 1px solid var(--slate-dark);
+      padding: 9px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.25px;
+      border-bottom: 2px solid var(--gold-accent);
     }
 
     td {
-      padding: 8px 12px;
-      border-bottom: 1px solid #E6ECF2;
+      padding: 7px 10px;
+      border-bottom: 1px solid #e6ecf1;
       vertical-align: middle;
     }
 
-    tr:hover td {
-      background-color: #F8FAFC;
-    }
-
     .num {
-      text-align: right;
+      text-align: right !important;
       font-variant-numeric: tabular-nums;
-      white-space: nowrap;
     }
 
-    /* P&L Structural Rows */
     tr.pnl-cat-header td {
-      background-color: var(--mist-subtotal);
-      color: var(--slate-dark);
+      background: var(--mist-light);
+      color: var(--navy-primary);
       font-weight: 700;
-      font-size: 12.5px;
-      text-transform: uppercase;
-      letter-spacing: 0.3px;
-      padding-top: 10px;
-      padding-bottom: 10px;
-    }
-
-    tr.pnl-subtotal td {
-      background-color: var(--mist-light);
-      color: var(--slate-primary);
-      font-weight: 700;
-      border-top: 1px solid #BFCDE0;
-      border-bottom: 1px solid #BFCDE0;
-    }
-
-    tr.pnl-kpi-row td {
-      background-color: var(--sage-positive);
-      color: var(--sage-text);
-      font-weight: 800;
-      font-size: 13.5px;
-      border-top: 1.5px solid #9EC4AE;
-      border-bottom: 1.5px solid #9EC4AE;
-    }
-
-    tr.pnl-owner-total td {
-      background-color: var(--sand-owner);
-      color: var(--sand-text);
-      font-weight: 800;
-      font-size: 13.5px;
-      border-top: 1.5px solid #C9C1B4;
-      border-bottom: 1.5px solid #C9C1B4;
-    }
-
-    tr.pnl-tdk-total td {
-      background-color: var(--tdk-ice);
-      color: var(--tdk-text);
-      font-weight: 800;
-      font-size: 13.5px;
-      border-top: 1.5px solid #B6CCD9;
-      border-bottom: 1.5px solid #B6CCD9;
-    }
-
-    tr.pnl-recon-row td {
-      background-color: #ECEFF3;
-      color: #334155;
-      font-weight: 700;
+      padding-top: 9px;
+      padding-bottom: 9px;
+      border-top: 1.5px solid #c3d0dc;
+      border-bottom: 1px solid #c3d0dc;
     }
 
     tr.pnl-account-row {
       cursor: pointer;
     }
 
-    tr.drill-rows td {
-      background-color: #F9FBFD;
-      padding: 0;
+    tr.pnl-account-row:hover td {
+      background: #f4f8fc;
+    }
+
+    tr.pnl-subtotal td {
+      background: #f6f8fb;
+      font-weight: 700;
+      color: var(--navy-primary);
+      border-top: 1px solid #b8c7d4;
+      border-bottom: 1.5px solid #b8c7d4;
+    }
+
+    tr.pnl-kpi-row td {
+      background: #f9f3df;
+      font-weight: 800;
+      color: var(--navy-primary);
+      border-top: 1.5px solid var(--gold-accent);
+      border-bottom: 2px solid var(--gold-accent);
+      font-size: 13.5px;
+    }
+
+    /* Section 7 (Owner 9010-9090), Section TDK & Section 8 (Non-P&L Reconciliation) */
+    tr.section-7-owner td {
+      background-color: var(--owner-bg);
+    }
+
+    tr.section-tdk td {
+      background-color: var(--tdk-bg);
+    }
+
+    tr.pnl-tdk-total td {
+      background-color: var(--tdk-total-bg);
+      font-weight: 700;
+      color: var(--tdk-text);
+      border-top: 1px solid #9cc7c3;
+      border-bottom: 1.5px solid #9cc7c3;
+    }
+
+    tr.pnl-owner-total td {
+      background-color: var(--owner-total-bg);
+      font-weight: 800;
+      color: var(--owner-text);
+      border-top: 1.5px solid #b9a2d6;
+      border-bottom: 2px solid #b9a2d6;
+    }
+
+    tr.section-8-recon td {
+      background-color: var(--recon-bg);
+    }
+
+    tr.pnl-recon-row td {
+      background-color: var(--recon-total-bg);
+      font-weight: 800;
+      color: var(--navy-primary);
+      border-top: 1.5px solid #b8c7d4;
+      border-bottom: 2px solid #9db3c7;
+    }
+
+    /* Drill-down inner table */
+    tr.drill-rows > td {
+      padding: 0 10px 12px 32px;
+      background: #fbfcfe;
     }
 
     .drill-inner {
-      padding: 8px 16px 12px 36px;
-      border-left: 3px solid var(--steel-accent);
+      border: 1px solid #cfdbe5;
+      border-radius: 6px;
+      overflow: hidden;
+      background: #ffffff;
+      margin-top: 4px;
     }
 
-    .drill-table {
+    table.drill-table th {
+      background: #eef3f7;
+      color: var(--navy-primary);
+      padding: 5px 8px;
+      font-size: 11px;
+      border-bottom: 1px solid #cfdbe5;
+    }
+
+    table.drill-table td {
+      padding: 5px 8px;
       font-size: 12px;
-      border: 1px solid var(--border-subtle);
+      border-bottom: 1px solid #eef2f6;
     }
 
-    .drill-table th {
-      background-color: var(--steel-accent);
-      padding: 5px 9px;
-      font-size: 11.5px;
+    /* Export Scope: Store Operating View hides Owner (9010-9090) & TDK */
+    body.export-store-only .section-7-owner,
+    body.export-store-only .section-tdk {
+      display: none !important;
     }
 
-    .drill-table td {
-      padding: 5px 9px;
-    }
-
+    /* ========================================================================
+       6. STATUS PILLS & MODALS
+       ======================================================================== */
     .pill-tag {
       display: inline-block;
-      padding: 2px 7px;
-      border-radius: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
       font-size: 11px;
       font-weight: 700;
-    }
-
-    .pill-review {
-      background-color: var(--terracotta-alert);
-      color: var(--terracotta-text);
+      white-space: nowrap;
     }
 
     .pill-ok {
-      background-color: var(--sage-positive);
+      background: var(--sage-light);
       color: var(--sage-text);
     }
 
+    .pill-review {
+      background: var(--terracotta-light);
+      color: var(--terracotta-text);
+    }
+
     .pill-split {
-      background-color: var(--mist-subtotal);
-      color: var(--slate-primary);
+      background: var(--mist-light);
+      color: var(--steel-accent);
     }
 
     .pill-owner {
-      background-color: var(--sand-owner);
-      color: var(--sand-text);
+      background: var(--owner-total-bg);
+      color: var(--owner-text);
     }
 
     .pill-tdk {
-      background-color: var(--tdk-ice);
+      background: var(--tdk-total-bg);
       color: var(--tdk-text);
     }
 
-    /* ==========================================================================
-       MODALS
-       ========================================================================== */
     .modal-backdrop {
+      display: none;
       position: fixed;
       inset: 0;
-      background-color: rgba(27, 38, 49, 0.55);
-      display: none;
+      background: rgba(19, 39, 68, 0.52);
+      z-index: 100;
       align-items: center;
       justify-content: center;
       padding: 16px;
-      z-index: 100;
     }
 
     .modal-backdrop.open {
       display: flex;
     }
 
-    .modal-box {
-      background-color: #FFFFFF;
-      border-radius: var(--radius-md);
+    .modal-dialog {
+      background: #ffffff;
+      border-radius: 10px;
       width: 100%;
       max-width: 720px;
       max-height: 90vh;
       display: flex;
       flex-direction: column;
-      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
       overflow: hidden;
     }
 
-    .modal-head {
-      background-color: var(--slate-primary);
-      color: #FFFFFF;
-      padding: 13px 18px;
+    .modal-header {
+      background: var(--navy-primary);
+      color: #ffffff;
+      padding: 12px 18px;
       display: flex;
-      align-items: center;
       justify-content: space-between;
+      align-items: center;
     }
 
-    .modal-head h3 {
-      font-size: 15px;
-      font-weight: 700;
-    }
-
-    .modal-close {
-      background: transparent;
-      border: none;
-      color: #FFFFFF;
-      font-size: 20px;
-      cursor: pointer;
-      line-height: 1;
+    .modal-header h3 {
+      margin: 0;
+      font-size: 15.5px;
     }
 
     .modal-body {
-      padding: 18px;
+      padding: 16px 18px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
     }
 
-    .modal-foot {
-      padding: 12px 18px;
-      background-color: var(--canvas-bg);
+    .modal-footer {
+      padding: 11px 18px;
+      background: #f8fafc;
       border-top: 1px solid var(--border-subtle);
       display: flex;
       justify-content: flex-end;
@@ -746,85 +655,73 @@
 
     .split-row {
       display: grid;
-      grid-template-columns: 2fr 1fr 1fr 1.2fr auto;
-      gap: 8px;
+      grid-template-columns: 2fr 1fr 1fr 1.4fr auto;
+      gap: 6px;
       align-items: center;
+      margin-bottom: 6px;
     }
 
-    .print-only {
+    /* ========================================================================
+       7. PRINT / PDF STYLES (SHOWS ALL INCOME STATEMENT ROWS INCLUDING NON-PNL)
+       ======================================================================== */
+    #printHeader {
       display: none;
     }
 
-    /* ==========================================================================
-       STRICT PRINT / PDF STYLES (SINGLE-MONTH & MOM)
-       ========================================================================== */
-    @page {
-      size: A4 portrait;
-      margin: 16mm 16mm 16mm 16mm;
-    }
-
     @media print {
-      body {
-        background-color: #FFFFFF !important;
-        color: #1E293B !important;
-        font-size: 10.5pt !important;
-        padding: 0 !important;
-        margin: 0 !important;
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
+      @page {
+        size: A4 portrait;
+        margin: 10mm 10mm 12mm 10mm;
       }
 
-      .no-print,
+      body.print-mode-mom {
+        size: A4 landscape;
+      }
+
+      body {
+        background: #ffffff !important;
+        color: #000000 !important;
+        font-size: 10.5px !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
       .app-header,
-      .nav-tabs,
-      .toolbar,
+      .nav-bar,
+      .no-print,
+      .controls-bar,
+      .summary-strip,
       .modal-backdrop,
       .drill-chevron,
       .drill-rows,
-      .col-gl,
-      .col-pct,
-      .gl-range-tag,
-      .section-8-recon {
+      .card-header .inline-row {
         display: none !important;
       }
 
-      /* Hide Section 7 (Owner Personal Spend) & TDK when Store-Only Export Mode is selected */
-      body.export-store-only .section-7-owner,
-      body.export-store-only .section-tdk {
-        display: none !important;
-      }
-
-      /* MoM Print Mode: Remove header subline completely */
-      body.print-mode-mom #printSubline {
-        display: none !important;
-      }
-
-      .print-only {
+      #printHeader {
         display: block !important;
+        border-bottom: 2px solid var(--navy-primary);
+        padding-bottom: 6px;
+        margin-bottom: 10px;
       }
 
-      .print-header {
-        margin-bottom: 14px;
-        padding-bottom: 8px;
-        border-bottom: 2px solid var(--slate-primary);
+      #printTitle {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 800;
+        color: var(--navy-primary);
       }
 
-      .print-header h1 {
-        font-size: 16pt;
-        font-weight: 700;
-        color: var(--slate-primary);
-        margin-bottom: 3px;
-      }
-
-      .print-header p {
-        font-size: 9.5pt;
+      #printSubline {
+        margin: 2px 0 0 0;
+        font-size: 10.5px;
         color: var(--text-muted);
       }
 
       .main-container {
         max-width: 100% !important;
-        padding: 0 !important;
         margin: 0 !important;
+        padding: 0 !important;
       }
 
       .card {
@@ -834,29 +731,22 @@
         margin: 0 !important;
       }
 
-      .card-header {
-        display: none !important;
-      }
-
-      .table-wrap {
-        border: 1px solid #B8C6D4 !important;
+      .table-responsive {
         overflow: visible !important;
       }
 
       table {
         width: 100% !important;
-        font-size: 9.5pt !important;
+        font-size: 10px !important;
       }
 
       th {
-        background-color: var(--slate-primary) !important;
-        color: #FFFFFF !important;
-        padding: 7px 10px !important;
+        padding: 5px 7px !important;
+        font-size: 10px !important;
       }
 
       td {
-        padding: 6px 10px !important;
-        border-bottom: 1px solid #DCE4EC !important;
+        padding: 4px 7px !important;
       }
 
       tr {
@@ -864,457 +754,429 @@
         page-break-inside: avoid;
       }
 
-      body.print-mode-mom table {
-        font-size: 7.5pt !important;
+      /* Keep Store-Only scope filter active if selected, but ALWAYS show Section 8 & Checksum */
+      body.export-store-only .section-7-owner,
+      body.export-store-only .section-tdk {
+        display: none !important;
       }
 
-      body.print-mode-mom th,
-      body.print-mode-mom td {
-        padding: 4px 5px !important;
+      tr.section-8-recon,
+      tr.pnl-recon-row {
+        display: table-row !important;
       }
     }
   </style>
 </head>
 <body>
 
-  <!-- TOP APPLICATION BAR -->
+  <!-- PRINT-ONLY HEADER (Populated automatically before PDF export) -->
+  <div id="printHeader">
+    <h1 id="printTitle">Sabino Canyon Spur - Income Statement</h1>
+    <p id="printSubline"></p>
+  </div>
+
+  <!-- TOP APPLICATION HEADER -->
   <header class="app-header no-print">
-    <div class="brand-block">
-      <div class="brand-badge">SCS</div>
-      <div>
-        <div class="brand-title">Sabino Canyon Spur — 2026 Bank Statement P&amp;L Mapper</div>
-        <div class="brand-subtitle">Full USAR Store Operating P&amp;L, Owner &amp; TDK Surplus Ledger</div>
+    <div class="header-inner">
+      <div class="header-title-group">
+        <h1>Sabino Canyon Spur — 2026 Bank Statement P&amp;L Mapper</h1>
+        <p>Capitec Business CSV / XLSX Auto-Classifier, USAR Income Statement &amp; Owner Cash Reconciliation</p>
       </div>
-    </div>
-    <div class="header-actions">
-      <span class="period-pill" id="headerPeriodBadge">Period: Not Loaded</span>
-      <button type="button" class="btn btn-header" id="btnLoadSample">Load Sample Capitec CSV</button>
-      <button type="button" class="btn btn-header" id="btnExportJson">Backup JSON</button>
-      <button type="button" class="btn btn-header" id="btnImportJson">Restore JSON</button>
-      <input type="file" id="jsonRestoreInput" accept=".json" style="display:none;" />
-      <button type="button" class="btn btn-header" id="btnResetAll">Reset App</button>
+      <div class="header-actions">
+        <span id="headerPeriodBadge" class="period-badge">Period: Not Loaded</span>
+        <button type="button" class="btn btn-sm" id="btnLoadSample">Load Sample Capitec CSV</button>
+        <button type="button" class="btn btn-sm" id="btnExportJson">Export JSON Backup</button>
+        <button type="button" class="btn btn-sm" id="btnImportJson">Restore JSON</button>
+        <input type="file" id="jsonRestoreInput" accept=".json" style="display:none;" />
+        <button type="button" class="btn btn-danger btn-sm" id="btnResetAll">Reset App</button>
+      </div>
     </div>
   </header>
 
-  <!-- PRIMARY 6-TAB NAVIGATION -->
-  <nav class="nav-tabs no-print" id="mainNav">
-    <button type="button" class="nav-tab active" data-tab="tab-dashboard">0. Dashboard</button>
-    <button type="button" class="nav-tab" data-tab="tab-pnl">1. 2026_Income_Statement</button>
-    <button type="button" class="nav-tab" data-tab="tab-audit">
-      2. Vendor_Mapping_Audit
-      <span class="tab-badge zero" id="needsReviewBadge">0</span>
-    </button>
-    <button type="button" class="nav-tab" data-tab="tab-bridge">3. Bank_vs_2026_Comparison</button>
-    <button type="button" class="nav-tab" data-tab="tab-mom">4. Month_over_Month_PnL</button>
-    <button type="button" class="nav-tab" data-tab="tab-glref">5. GL_Codes_Reference</button>
+  <!-- STICKY NAVIGATION BAR -->
+  <nav class="nav-bar no-print" id="mainNav">
+    <div class="nav-inner">
+      <button type="button" class="nav-tab active" data-tab="tab-dashboard">1. Dashboard &amp; Upload</button>
+      <button type="button" class="nav-tab" data-tab="tab-pnl">2. 2026 Income Statement</button>
+      <button type="button" class="nav-tab" data-tab="tab-audit">
+        3. Vendor Mapping Audit
+        <span id="needsReviewBadge" class="badge-count zero">0</span>
+      </button>
+      <button type="button" class="nav-tab" data-tab="tab-bridge">4. Bank vs P&amp;L Bridge</button>
+      <button type="button" class="nav-tab" data-tab="tab-mom">5. Month-over-Month</button>
+      <button type="button" class="nav-tab" data-tab="tab-glref">6. GL Codes Reference</button>
+    </div>
   </nav>
-
-  <!-- PRINT-ONLY HEADER (SINGLE-MONTH & MOM PDF) -->
-  <div class="print-only print-header" id="printHeader">
-    <h1 id="printTitle">Sabino Canyon Spur - Income Statement</h1>
-    <p id="printSubline">Generated: 01 Dec 2026</p>
-  </div>
 
   <!-- MAIN WORKSPACE -->
   <main class="main-container">
 
-    <!-- ======================================================================
-         TAB 0: DASHBOARD
-         ====================================================================== -->
+    <!-- ====================================================================
+         TAB 1: DASHBOARD & STATEMENT UPLOAD
+         ==================================================================== -->
     <section id="tab-dashboard" class="tab-panel active">
       <div class="card">
-        <div class="card-header">
-          <span class="card-title">1. Import Monthly Business Bank Statement (.CSV / .XLSX / .XLS)</span>
-          <div class="inline-row">
-            <span class="audit-badge ok" id="balanceAuditBadge">Ready for Statement</span>
+        <div class="card-header" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+          <div>
+            <h2>Upload Bank Statement (CSV or Excel XLSX/XLS)</h2>
+            <p style="margin:2px 0 0 0; font-size:12.5px; color:var(--text-muted);">
+              Uploading a new statement replaces the active workspace. Save a snapshot first to keep previous months in Month-over-Month.
+            </p>
           </div>
+          <span id="balanceAuditBadge" class="audit-badge ok">Ready for Statement</span>
         </div>
 
-        <div class="dropzone" id="csvDropZone">
-          <div class="dropzone-title">Drop your Capitec / South African Bank Statement CSV or Excel file here</div>
-          <div class="dropzone-sub">Automatically skips bank header lines, detects signed Amount or Debit/Credit columns, ignores Opening/Closing balances, and checks running balance continuity.</div>
+        <div id="csvDropZone" class="drop-zone">
+          <div style="font-size:15px; font-weight:700; color:var(--navy-primary);">
+            Click to choose a Capitec Business CSV / XLSX file, or drag and drop it here
+          </div>
+          <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">
+            Automatically extracts card settlements (T-1 cutoff), supplier payments, Owner 9010–9090, TDK, and Non-P&amp;L items
+          </div>
           <input type="file" id="bankFileInput" accept=".csv,.xlsx,.xls" style="display:none;" />
         </div>
 
-        <div class="status-strip" id="fileStatusBanner">
-          <span id="fileStatusText">No statement loaded yet. Drop a CSV/XLSX above or click <strong>Load Sample Capitec CSV</strong> in the top bar.</span>
-          <span id="fileRowSummary" style="font-weight:600; color:var(--slate-primary);"></span>
+        <div class="summary-strip" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-top:12px;">
+          <span id="fileStatusText">No statement loaded yet.</span>
+          <span id="fileRowSummary" style="font-weight:600; color:var(--navy-primary);"></span>
         </div>
 
         <div class="controls-grid">
           <div class="control-box">
             <span class="control-label">Reporting Month (YYYY-MM)</span>
             <input type="month" id="reportingMonthInput" value="2026-09" />
-            <span style="font-size:11.5px; color:var(--text-muted);">Sets active period &amp; FY slot</span>
           </div>
 
           <div class="control-box">
-            <span class="control-label">Monthly Snapshots (Local Browser Storage)</span>
+            <span class="control-label">VAT Reporting Basis</span>
+            <select id="taxBasisSelect">
+              <option value="INCLUSIVE">Incl. 15% VAT (Bank Statement Basis)</option>
+              <option value="EXCLUSIVE">Excl. 15% VAT (Extract 15% on Vatable GLs)</option>
+            </select>
+          </div>
+
+          <div class="control-box">
+            <span class="control-label">Card Settlement Cutoff</span>
+            <label class="inline-row" style="font-size:12.5px; cursor:pointer; margin-top:4px;">
+              <input type="checkbox" id="t1CutoffToggle" checked />
+              <span>Shift card settlements back 1 day (T-1)</span>
+            </label>
+          </div>
+
+          <div class="control-box">
+            <span class="control-label">Export &amp; Report Scope</span>
+            <select id="exportScopeSelect">
+              <option value="OWNER_TRUE_VIEW">Owner True View (Incl. Owner 9000 &amp; TDK)</option>
+              <option value="STORE_ONLY">Store Operating View (Hide Owner &amp; TDK)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="controls-grid" style="margin-top:12px;">
+          <div class="control-box">
+            <span class="control-label">Monthly Snapshot Archive (For Month-over-Month)</span>
             <div class="inline-row">
-              <select id="snapshotSelect" style="flex:1; min-width:120px;">
-                <option value="">-- Saved Months --</option>
+              <button type="button" class="btn btn-sage btn-sm" id="btnSaveSnapshot">Save Snapshot</button>
+              <select id="snapshotSelect" style="flex:1; min-width:150px;">
+                <option value="">-- Saved Months (0) --</option>
               </select>
-              <button type="button" class="btn btn-primary btn-sm" id="btnSaveSnapshot">Save</button>
               <button type="button" class="btn btn-sm" id="btnLoadSnapshot">Load</button>
               <button type="button" class="btn btn-danger btn-sm" id="btnDeleteSnapshot">Del</button>
             </div>
           </div>
 
           <div class="control-box">
-            <span class="control-label">Expense VAT Treatment</span>
-            <select id="taxBasisSelect">
-              <option value="INCLUSIVE">Bank Statement Amounts (VAT Inclusive)</option>
-              <option value="EXCLUSIVE">Extract 15% VAT on Vatable GLs (Excl. VAT)</option>
-            </select>
-            <span style="font-size:11.5px; color:var(--text-muted);">Zero-rated GLs (Wages, UIF, Fresh Veg, Donations, Personal, TDK) stay untouched</span>
-          </div>
-
-          <div class="control-box">
-            <span class="control-label">Card Settlement &amp; Export Scope</span>
-            <label class="checkbox-label">
-              <input type="checkbox" id="t1CutoffToggle" checked />
-              Attribute T+1 Card Sales to Trading Date
-            </label>
-            <select id="exportScopeSelect">
-              <option value="OWNER_TRUE_VIEW">Export Scope: Owner True-View (Incl. Personal &amp; TDK)</option>
-              <option value="STORE_ONLY">Export Scope: Store Operating P&amp;L Only (Ends at NPBT)</option>
-            </select>
+            <span class="control-label">Quick Actions &amp; Exports</span>
+            <div class="inline-row">
+              <button type="button" class="btn btn-primary btn-sm" id="btnQuickJumpReview">Review Unmapped Items</button>
+              <button type="button" class="btn btn-sm" id="btnExportSinglePdf">Export PDF</button>
+              <button type="button" class="btn btn-sm" id="btnExportSingleXlsx">Export Excel (.xlsx)</button>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- 6 EXECUTIVE KPI CARDS -->
-      <div class="kpi-grid" id="kpiGrid">
-        <div class="kpi-card kpi-mist">
-          <div class="kpi-title">Net Store Turnover</div>
+      <!-- KPI SUMMARY CARDS -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Net Turnover</div>
           <div class="kpi-value" id="kpiTurnover">R 0.00</div>
-          <div class="kpi-sub" id="kpiTurnoverSub">Revenue (4010–4090)</div>
+          <div class="kpi-sub" id="kpiTurnoverSub">Bank Incl. Basis | Revenue (4010–4090)</div>
         </div>
-        <div class="kpi-card kpi-sage">
-          <div class="kpi-title">Gross Profit</div>
+
+        <div class="kpi-card">
+          <div class="kpi-label">Gross Profit</div>
           <div class="kpi-value" id="kpiGrossProfit">R 0.00</div>
           <div class="kpi-sub" id="kpiGrossMargin">GP Margin: 0.0%</div>
         </div>
+
         <div class="kpi-card">
-          <div class="kpi-title">Prime Cost (COGS + Labour)</div>
+          <div class="kpi-label">Prime Cost (COGS + Labour)</div>
           <div class="kpi-value" id="kpiPrimeCost">R 0.00</div>
           <div class="kpi-sub" id="kpiPrimePct">0.0% of Turnover</div>
         </div>
+
         <div class="kpi-card kpi-sage" id="kpiStoreNetCard">
-          <div class="kpi-title">Store Net Profit Before Tax</div>
+          <div class="kpi-label">Store Net Profit (NPBT)</div>
           <div class="kpi-value" id="kpiStoreNetProfit">R 0.00</div>
-          <div class="kpi-sub" id="kpiStoreNetMargin">Store Margin: 0.0%</div>
+          <div class="kpi-sub" id="kpiStoreNetMargin">Store Net Margin: 0.0%</div>
         </div>
-        <div class="kpi-card kpi-sand">
-          <div class="kpi-title">Owner &amp; TDK Spend</div>
+
+        <div class="kpi-card">
+          <div class="kpi-label">Owner (9000) &amp; TDK Spend</div>
           <div class="kpi-value" id="kpiOwnerSpend">R 0.00</div>
-          <div class="kpi-sub" id="kpiOwnerSpendSub">Personal (9010–9090) &amp; TDK</div>
+          <div class="kpi-sub" id="kpiOwnerSpendSub">Owner: R 0.00 | TDK: R 0.00</div>
         </div>
+
         <div class="kpi-card kpi-mist" id="kpiTrueSurplusCard">
-          <div class="kpi-title">Net Surplus (After Owner &amp; TDK)</div>
+          <div class="kpi-label">Net Surplus (After Owner &amp; TDK)</div>
           <div class="kpi-value" id="kpiTrueSurplus">R 0.00</div>
           <div class="kpi-sub" id="kpiTrueSurplusSub">Store NPBT less Owner &amp; TDK</div>
         </div>
       </div>
-
-      <!-- QUICK ACTIONS -->
-      <div class="card">
-        <div class="card-header" style="margin-bottom:0; border-bottom:none; padding-bottom:0;">
-          <span class="card-title">Quick Reports &amp; Audit Shortcuts</span>
-          <div class="toolbar-group">
-            <button type="button" class="btn btn-primary" id="btnQuickJumpReview">Review Unmapped Transactions</button>
-            <button type="button" class="btn btn-slate" id="btnExportSingleXlsx">Download Single-Month Excel (.XLSX)</button>
-            <button type="button" class="btn btn-sage" id="btnExportSinglePdf">Print / Save Single-Month PDF</button>
-          </div>
-        </div>
-      </div>
     </section>
 
-    <!-- ======================================================================
-         TAB 1: 2026_INCOME_STATEMENT
-         ====================================================================== -->
+    <!-- ====================================================================
+         TAB 2: 2026 INCOME STATEMENT
+         ==================================================================== -->
     <section id="tab-pnl" class="tab-panel">
       <div class="card">
-        <div class="card-header">
-          <span class="card-title" id="pnlHeadingTitle">2026 Spur USAR Income Statement &amp; Owner View</span>
-          <div class="toolbar-group no-print">
-            <label class="checkbox-label">
+        <div class="card-header" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+          <div>
+            <h2 id="pnlHeadingTitle">Sabino Canyon Spur - Income Statement</h2>
+            <p class="no-print" style="margin:2px 0 0 0; font-size:12.5px; color:var(--text-muted);">
+              Click any account row with a transaction count to expand underlying bank lines and reassign GL codes inline.
+            </p>
+          </div>
+          <div class="inline-row no-print">
+            <label class="inline-row" style="font-size:12.5px; cursor:pointer;">
               <input type="checkbox" id="toggleHideZeroPnl" />
-              Hide R 0.00 Lines
+              <span>Hide R 0.00 rows</span>
             </label>
             <button type="button" class="btn btn-sm" id="btnExpandAllPnl">Expand All</button>
             <button type="button" class="btn btn-sm" id="btnCollapseAllPnl">Collapse All</button>
-            <button type="button" class="btn btn-slate btn-sm" id="btnPnlExcel">Download Excel (.XLSX)</button>
-            <button type="button" class="btn btn-sage btn-sm" id="btnPnlPdf">Print / Save PDF</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnPnlPdf">Export PDF</button>
+            <button type="button" class="btn btn-sage btn-sm" id="btnPnlExcel">Export Excel</button>
           </div>
         </div>
-        <div class="table-wrap" id="pnlTableContainer"></div>
+
+        <div id="pnlTableContainer" class="table-responsive"></div>
       </div>
     </section>
 
-    <!-- ======================================================================
-         TAB 2: VENDOR_MAPPING_AUDIT
-         ====================================================================== -->
+    <!-- ====================================================================
+         TAB 3: VENDOR MAPPING AUDIT
+         ==================================================================== -->
     <section id="tab-audit" class="tab-panel">
       <div class="card">
-        <div class="card-header">
-          <span class="card-title">Bank Statement Vendor Mapping &amp; Split Audit Ledger</span>
-          <div class="toolbar-group no-print">
+        <div class="card-header" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+          <div>
+            <h2>Vendor Mapping Audit &amp; Rule Assignment</h2>
+            <p style="margin:2px 0 0 0; font-size:12.5px; color:var(--text-muted);">
+              Review auto-mapped bank entries, confirm Needs Review items, split multi-category receipts, or add manual entries.
+            </p>
+          </div>
+          <div class="inline-row">
             <button type="button" class="btn btn-primary btn-sm" id="btnOpenAddLineModal">+ Add Manual Line</button>
-            <button type="button" class="btn btn-sm" id="btnManageRulesModal">Saved Vendor Rules</button>
-            <button type="button" class="btn btn-sm" id="btnManageTemplatesModal">Recurring Split Templates</button>
+            <button type="button" class="btn btn-sm" id="btnManageRulesModal">Manage Vendor Rules</button>
+            <button type="button" class="btn btn-sm" id="btnManageTemplatesModal">Split Templates</button>
           </div>
         </div>
 
-        <div class="toolbar no-print">
-          <div class="toolbar-group">
-            <input type="text" id="auditSearchInput" placeholder="Search description, ref, amount..." style="min-width:240px;" />
-            <select id="auditFilterSelect">
-              <option value="ALL">All Transactions</option>
-              <option value="NEEDS_REVIEW">Needs Review Only</option>
-              <option value="MAPPED">Auto / Manually Mapped</option>
-              <option value="OWNER_9000">Owner &amp; Personal (9010–9090)</option>
-              <option value="TDK_ONLY">TDK Only (Knysna / TDK)</option>
-              <option value="SPLIT">Split Entries</option>
-              <option value="EXCLUDED">Balance Sheet / Excluded</option>
-            </select>
-            <select id="auditGlFilterSelect">
-              <option value="ALL">All GL Accounts</option>
-            </select>
-          </div>
-          <div class="toolbar-group">
-            <label class="checkbox-label">
-              <input type="checkbox" id="toggleCollapseMicroFees" />
-              Collapse Sub-R5 Bank Fees
-            </label>
-          </div>
+        <div class="controls-bar" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:12px 0;">
+          <input type="text" id="auditSearchInput" placeholder="Search vendor, reference, date, GL, or amount..." style="flex:1.4; min-width:220px;" />
+
+          <select id="auditFilterSelect" style="min-width:175px;">
+            <option value="ALL">All Transactions</option>
+            <option value="NEEDS_REVIEW">Needs Review Only</option>
+            <option value="MAPPED">Mapped Only</option>
+            <option value="OWNER_9000">Owner Spend (9010–9090)</option>
+            <option value="TDK_ONLY">TDK Entries Only</option>
+            <option value="SPLIT">Split Transactions</option>
+            <option value="EXCLUDED">Non-P&amp;L / Excluded (SEC_8)</option>
+          </select>
+
+          <select id="auditGlFilterSelect" style="min-width:220px;">
+            <option value="ALL">All GL Accounts</option>
+          </select>
+
+          <label class="inline-row" style="font-size:12.5px; cursor:pointer; user-select:none;">
+            <input type="checkbox" id="toggleCollapseMicroFees" />
+            <span>Collapse sub-R5 bank fees (7460)</span>
+          </label>
         </div>
 
-        <div class="status-strip no-print" id="auditSummaryStrip" style="margin-top:0; margin-bottom:12px;"></div>
-        <div class="table-wrap" id="auditTableContainer"></div>
+        <div id="auditSummaryStrip" class="summary-strip" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;"></div>
+
+        <div id="qbRulePromptContainer"></div>
+
+        <div id="auditTableContainer" class="table-responsive"></div>
       </div>
     </section>
 
-    <!-- ======================================================================
-         TAB 3: BANK_VS_2026_COMPARISON
-         ====================================================================== -->
+    <!-- ====================================================================
+         TAB 4: BANK VS 2026 P&L RECONCILIATION BRIDGE
+         ==================================================================== -->
     <section id="tab-bridge" class="tab-panel">
       <div class="card">
-        <div class="card-header">
-          <span class="card-title">Bank Statement Cash Movement vs. 2026 P&amp;L Reconciliation Bridge</span>
-          <div class="toolbar-group no-print">
-            <button type="button" class="btn btn-slate btn-sm" id="btnBridgeExcel">Download Excel (.XLSX)</button>
+        <div class="card-header" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+          <div>
+            <h2>Bank Statement vs 2026 P&amp;L Cash Reconciliation Bridge</h2>
+            <p style="margin:2px 0 0 0; font-size:12.5px; color:var(--text-muted);">
+              Proves exact R 0.00 mathematical continuity between raw bank cash movement, VAT, Balance Sheet items, Owner/TDK spend, and Store NPBT.
+            </p>
           </div>
+          <button type="button" class="btn btn-sage btn-sm" id="btnBridgeExcel">Export Excel Workbook</button>
         </div>
-        <div class="table-wrap" id="bridgeTableContainer"></div>
+
+        <div id="bridgeTableContainer" class="table-responsive"></div>
       </div>
     </section>
 
-    <!-- ======================================================================
-         TAB 4: MONTH_OVER_MONTH_PNL
-         ====================================================================== -->
+    <!-- ====================================================================
+         TAB 5: MONTH-OVER-MONTH P&L COMPARISON
+         ==================================================================== -->
     <section id="tab-mom" class="tab-panel">
       <div class="card">
-        <div class="card-header">
-          <span class="card-title">South African Financial Year Comparison (March – February)</span>
-          <div class="toolbar-group no-print">
+        <div class="card-header" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+          <div>
+            <h2>Month-over-Month Income Statement (Financial Year: Mar – Feb)</h2>
+            <p class="no-print" style="margin:2px 0 0 0; font-size:12.5px; color:var(--text-muted);">
+              Combines all saved monthly snapshots plus your active workspace month across the financial year.
+            </p>
+          </div>
+          <div class="inline-row no-print">
             <select id="momFySelect"></select>
-            <select id="momDetailSelect">
-              <option value="DETAILED">Detailed (All GL Accounts)</option>
-              <option value="SUMMARY">Summary (Category Subtotals &amp; KPIs)</option>
-            </select>
-            <label class="checkbox-label">
-              <input type="checkbox" id="momShowPctToggle" />
-              Show % of Turnover
-            </label>
-            <button type="button" class="btn btn-sm" id="btnMomManualOverrideModal">Manual Slot Overrides</button>
-            <button type="button" class="btn btn-slate btn-sm" id="btnExportMomXlsx">Download MoM Excel (.XLSX)</button>
-            <button type="button" class="btn btn-sage btn-sm" id="btnExportMomPdf">Print / Save MoM PDF</button>
+            <button type="button" class="btn btn-sm" id="btnRefreshMom">Refresh</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnExportMomPdf">Export MoM PDF</button>
+            <button type="button" class="btn btn-sage btn-sm" id="btnExportMomXlsx">Export MoM Excel</button>
           </div>
         </div>
-        <div class="table-wrap" id="momTableContainer"></div>
+
+        <div id="momSummaryStrip" class="summary-strip no-print" style="margin-bottom:10px;"></div>
+        <div id="momTableContainer" class="table-responsive"></div>
       </div>
     </section>
 
-    <!-- ======================================================================
-         TAB 5: GL_CODES_REFERENCE
-         ====================================================================== -->
+    <!-- ====================================================================
+         TAB 6: GL CODES REFERENCE
+         ==================================================================== -->
     <section id="tab-glref" class="tab-panel">
       <div class="card">
-        <div class="card-header">
-          <span class="card-title">2026 Spur USAR, Owner &amp; TDK Chart of Accounts Reference (Read-Only)</span>
-          <div class="toolbar-group no-print">
-            <input type="text" id="glRefSearchInput" placeholder="Filter GL code, account name, or keyword..." style="min-width:260px;" />
+        <div class="card-header" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+          <div>
+            <h2>2026 Spur USAR Chart of Accounts &amp; Auto-Mapping Keywords</h2>
+            <p style="margin:2px 0 0 0; font-size:12.5px; color:var(--text-muted);">
+              Reference schedule of active GL accounts, default SARS VAT treatment, and built-in keyword rules.
+            </p>
           </div>
+          <input type="text" id="glRefSearchInput" placeholder="Filter by GL code, account name, or keyword..." style="min-width:260px;" />
         </div>
-        <div class="table-wrap" id="glRefTableContainer"></div>
+
+        <div id="glRefTableContainer" class="table-responsive"></div>
       </div>
     </section>
 
   </main>
 
-  <!-- ========================================================================
-       MODAL 1: SPLIT TRANSACTION & RECURRING SPLIT TEMPLATES
-       ======================================================================== -->
-  <div class="modal-backdrop no-print" id="splitModal">
-    <div class="modal-box">
-      <div class="modal-head">
-        <h3>Split Bank Transaction Across Multiple GL Codes</h3>
-        <button type="button" class="modal-close" data-close-modal="splitModal">&times;</button>
+  <!-- ======================================================================
+       MODAL 1: SPLIT TRANSACTION
+       ====================================================================== -->
+  <div id="splitModal" class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>Split Bank Transaction Across Multiple GL Accounts</h3>
+        <button type="button" class="btn btn-sm" data-close-modal="splitModal">&times;</button>
       </div>
       <div class="modal-body">
-        <div class="status-strip" style="margin-top:0;">
-          <div>
-            <strong id="splitOrigDesc">Transaction Description</strong><br />
-            <span style="font-size:12px; color:var(--text-muted);" id="splitOrigDate">Date</span>
-          </div>
-          <div style="text-align:right;">
-            <div>Original Amount: <strong id="splitOrigAmount">R 0.00</strong></div>
-            <div>Remaining: <strong id="splitRemainingAmount" style="color:var(--terracotta-text);">R 0.00</strong></div>
+        <div class="summary-strip">
+          <div><strong id="splitOrigDesc"></strong></div>
+          <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
+            <span id="splitOrigDate"></span> &bull; Original Bank Amount: <strong id="splitOrigAmount"></strong>
           </div>
         </div>
+
+        <div class="inline-row">
+          <select id="splitTemplateSelect" style="flex:1;"></select>
+          <button type="button" class="btn btn-sm" id="btnApplySplitTemplate">Apply Template</button>
+        </div>
+
+        <div id="splitRowsContainer"></div>
 
         <div class="inline-row" style="justify-content:space-between;">
-          <div class="inline-row">
-            <select id="splitTemplateSelect">
-              <option value="">-- Apply Recurring Split Template --</option>
-            </select>
-            <button type="button" class="btn btn-sm" id="btnApplySplitTemplate">Apply Template</button>
-          </div>
-          <button type="button" class="btn btn-primary btn-sm" id="btnAddSplitRow">+ Add Split Line</button>
+          <button type="button" class="btn btn-sm" id="btnAddSplitRow">+ Add Split Line</button>
+          <span style="font-size:13px; font-weight:700;">Unallocated Remaining: <span id="splitRemainingAmount">R 0.00</span></span>
         </div>
 
-        <div id="splitRowsContainer" style="display:flex; flex-direction:column; gap:8px;"></div>
-
-        <div class="control-box" style="margin-top:6px;">
-          <label class="checkbox-label">
+        <div class="control-box" style="margin-top:4px;">
+          <label class="inline-row" style="font-size:12.5px; cursor:pointer;">
             <input type="checkbox" id="saveAsTemplateCheck" />
-            Save this split ratio as a reusable Recurring Split Template
+            <span>Save these split percentages as a reusable template</span>
           </label>
-          <input type="text" id="splitTemplateNameInput" placeholder="Template name (e.g. Mall Rent + Electricity + Rates)" />
+          <input type="text" id="splitTemplateNameInput" placeholder="Template name (e.g. Macro Split: Food / Cleaning / Owner)" />
         </div>
       </div>
-      <div class="modal-foot">
-        <button type="button" class="btn" data-close-modal="splitModal">Cancel</button>
-        <button type="button" class="btn btn-danger" id="btnClearSplit">Revert to Single Line</button>
-        <button type="button" class="btn btn-primary" id="btnSaveSplit">Save Split Allocation</button>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-danger btn-sm" id="btnClearSplit">Remove Split</button>
+        <button type="button" class="btn btn-sm" data-close-modal="splitModal">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnSaveSplit">Save Split</button>
       </div>
     </div>
   </div>
 
-  <!-- ========================================================================
+  <!-- ======================================================================
        MODAL 2: ADD MANUAL JOURNAL / CASH LINE
-       ======================================================================== -->
-  <div class="modal-backdrop no-print" id="addLineModal">
-    <div class="modal-box" style="max-width:520px;">
-      <div class="modal-head">
-        <h3>Add Manual P&amp;L / Cash Adjustment Line</h3>
-        <button type="button" class="modal-close" data-close-modal="addLineModal">&times;</button>
+       ====================================================================== -->
+  <div id="addLineModal" class="modal-backdrop">
+    <div class="modal-dialog" style="max-width:520px;">
+      <div class="modal-header">
+        <h3>Add Manual Line / Journal Adjustment</h3>
+        <button type="button" class="btn btn-sm" data-close-modal="addLineModal">&times;</button>
       </div>
       <div class="modal-body">
-        <div class="control-box">
-          <span class="control-label">Transaction Date</span>
-          <input type="date" id="manualLineDate" />
-        </div>
-        <div class="control-box">
-          <span class="control-label">Description / Reference</span>
-          <input type="text" id="manualLineDesc" placeholder="e.g. Petty Cash Floats / Cash Takings Adjustment" />
-        </div>
-        <div class="control-box">
-          <span class="control-label">Signed Amount (ZAR) — Negative (-) for Expense, Positive (+) for Income</span>
-          <input type="number" step="0.01" id="manualLineAmount" placeholder="-1500.00" />
-        </div>
-        <div class="control-box">
-          <span class="control-label">2026 GL Account</span>
-          <select id="manualLineGl"></select>
-        </div>
-        <div class="control-box">
-          <span class="control-label">VAT Treatment</span>
-          <select id="manualLineVat">
-            <option value="AUTO">Use GL Default VAT Rule</option>
-            <option value="STD_15">15% Standard Vatable</option>
-            <option value="ZERO_EXEMPT">Zero-Rated / Non-Vatable</option>
-          </select>
-        </div>
+        <label class="control-label">Effective Date</label>
+        <input type="date" id="manualLineDate" />
+
+        <label class="control-label">Description</label>
+        <input type="text" id="manualLineDesc" placeholder="e.g. Cash Paid Wages / Petty Cash / Adjustment" />
+
+        <label class="control-label">Signed Amount (ZAR) — Use minus (-) for expenses/outflows, plus for income</label>
+        <input type="number" step="0.01" id="manualLineAmount" placeholder="-1500.00" />
+
+        <label class="control-label">2026 GL Account</label>
+        <select id="manualLineGl"></select>
+
+        <label class="control-label">VAT Rule</label>
+        <select id="manualLineVat">
+          <option value="AUTO">GL Default</option>
+          <option value="STD_15">15% VAT</option>
+          <option value="ZERO_EXEMPT">0% / Exempt</option>
+        </select>
       </div>
-      <div class="modal-foot">
-        <button type="button" class="btn" data-close-modal="addLineModal">Cancel</button>
-        <button type="button" class="btn btn-primary" id="btnSaveManualLine">Add Line</button>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm" data-close-modal="addLineModal">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnSaveManualLine">Add Line</button>
       </div>
     </div>
   </div>
 
-  <!-- ========================================================================
-       MODAL 3: SAVED VENDOR RULES & TEMPLATES MANAGER
-       ======================================================================== -->
-  <div class="modal-backdrop no-print" id="rulesModal">
-    <div class="modal-box">
-      <div class="modal-head">
-        <h3 id="rulesModalTitle">Saved Auto-Mapping Rules</h3>
-        <button type="button" class="modal-close" data-close-modal="rulesModal">&times;</button>
+  <!-- ======================================================================
+       MODAL 3: MANAGE SAVED VENDOR RULES & SPLIT TEMPLATES
+       ====================================================================== -->
+  <div id="rulesModal" class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="rulesModalTitle">Saved Rules</h3>
+        <button type="button" class="btn btn-sm" data-close-modal="rulesModal">&times;</button>
       </div>
       <div class="modal-body" id="rulesModalBody"></div>
-      <div class="modal-foot">
-        <button type="button" class="btn btn-primary" data-close-modal="rulesModal">Done</button>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm" data-close-modal="rulesModal">Close</button>
       </div>
     </div>
   </div>
 
-  <!-- ========================================================================
-       MODAL 4: MONTH-OVER-MONTH MANUAL SLOT OVERRIDES
-       ======================================================================== -->
-  <div class="modal-backdrop no-print" id="momOverrideModal">
-    <div class="modal-box">
-      <div class="modal-head">
-        <h3>Month-over-Month Manual Slot Override</h3>
-        <button type="button" class="modal-close" data-close-modal="momOverrideModal">&times;</button>
-      </div>
-      <div class="modal-body">
-        <div class="inline-row">
-          <span class="control-label">Select Month Slot:</span>
-          <select id="overrideMonthSlotSelect"></select>
-          <button type="button" class="btn btn-danger btn-sm" id="btnClearMonthOverride">Clear Month Override</button>
-        </div>
-        <div id="overrideInputsContainer" style="max-height:420px; overflow-y:auto;"></div>
-      </div>
-      <div class="modal-foot">
-        <button type="button" class="btn" data-close-modal="momOverrideModal">Cancel</button>
-        <button type="button" class="btn btn-primary" id="btnSaveMonthOverride">Save Month Values</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- INLINE PWA MANIFEST & SERVICE WORKER BOOTSTRAP -->
-  <script>
-    (function () {
-      try {
-        var manifest = {
-          name: "Sabino Canyon Spur — 2026 Bank Statement P&L Mapper",
-          short_name: "Sabino Bank P&L",
-          start_url: "./index.html",
-          display: "standalone",
-          background_color: "#F4F6F8",
-          theme_color: "#3B5266",
-          icons: [
-            {
-              src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='36' fill='%233B5266'/%3E%3Crect x='40' y='48' width='112' height='18' rx='9' fill='%23DCE5EE'/%3E%3Crect x='40' y='87' width='76' height='18' rx='9' fill='%23DDECE3'/%3E%3Crect x='40' y='126' width='94' height='18' rx='9' fill='%23EFECE6'/%3E%3C/svg%3E",
-              sizes: "192x192",
-              type: "image/svg+xml"
-            }
-          ]
-        };
-        var blob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
-        var link = document.createElement("link");
-        link.rel = "manifest";
-        link.href = URL.createObjectURL(blob);
-        document.head.appendChild(link);
-      } catch (e) {
-        /* Safe fallback if blob manifest is restricted */
-      }
-    })();
-  </script>
-
-  <!-- EXTERNAL SHEETJS STYLING BUNDLE + 4 MODULAR APP SCRIPTS -->
+  <!-- SCRIPTS IN STRICT LOAD ORDER -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
   <script src="core-data.js"></script>
   <script src="ui-tabs.js"></script>
