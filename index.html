@@ -7,7 +7,7 @@
   <style>
     /* ========================================================================
        SABINO CANYON SPUR — 2026 BANK STATEMENT P&L MAPPER (APP 1)
-       Embedded Stylesheet (5-File Repository Architecture — No styles.css Needed)
+       Embedded Stylesheet (5-File Repository Architecture)
        ======================================================================== */
     :root {
       --navy-primary: #1b365d;
@@ -662,7 +662,7 @@
     }
 
     /* ========================================================================
-       7. PRINT / PDF STYLES (SHOWS ALL INCOME STATEMENT ROWS INCLUDING NON-PNL)
+       7. PRINT / PDF STYLES (HIDES GL CODES COLUMN & PRINTS ALL 4 BOTTOM ROWS)
        ======================================================================== */
     #printHeader {
       display: none;
@@ -694,7 +694,9 @@
       .modal-backdrop,
       .drill-chevron,
       .drill-rows,
-      .card-header .inline-row {
+      .card-header,
+      .col-gl,
+      .gl-range-tag {
         display: none !important;
       }
 
@@ -754,7 +756,6 @@
         page-break-inside: avoid;
       }
 
-      /* Keep Store-Only scope filter active if selected, but ALWAYS show Section 8 & Checksum */
       body.export-store-only .section-7-owner,
       body.export-store-only .section-tdk {
         display: none !important;
@@ -771,7 +772,7 @@
 
   <!-- PRINT-ONLY HEADER (Populated automatically before PDF export) -->
   <div id="printHeader">
-    <h1 id="printTitle">Sabino Canyon Spur - Income Statement</h1>
+    <h1 id="printTitle">SAB - True Income Statement (Bank Figures)</h1>
     <p id="printSubline"></p>
   </div>
 
@@ -943,7 +944,7 @@
       <div class="card">
         <div class="card-header" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
           <div>
-            <h2 id="pnlHeadingTitle">Sabino Canyon Spur - Income Statement</h2>
+            <h2 id="pnlHeadingTitle">SAB - True Income Statement (Bank Figures)</h2>
             <p class="no-print" style="margin:2px 0 0 0; font-size:12.5px; color:var(--text-muted);">
               Click any account row with a transaction count to expand underlying bank lines and reassign GL codes inline.
             </p>
