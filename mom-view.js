@@ -19,7 +19,7 @@
   function buildFiscalYearMonths(fyStartYear) {
     var list = [];
     for (var i = 0; i < 12; i++) {
-      var mNum = ((2 + i) % 12) + 1; /* Mar (3) .. Dec (12), Jan (1), Feb (2) */
+      var mNum = ((2 + i) % 12) + 1;
       var yr = mNum >= 3 ? fyStartYear : (fyStartYear + 1);
       var ym = yr + "-" + (mNum < 10 ? ("0" + mNum) : String(mNum));
       list.push({
@@ -153,8 +153,8 @@
         if (hideZero && rowAbsSum < 0.005) return;
 
         out += '<tr class="' + (rowClass || "") + '">' +
-          '<td style="position:sticky; left:0; z-index:1; background:inherit; white-space:nowrap;"><strong>' +
-          escapeHtml(acc.code) + '</strong> — ' + escapeHtml(acc.name) + '</td>';
+          '<td style="position:sticky; left:0; z-index:1; background:inherit; white-space:nowrap;"><span class="col-gl"><strong>' +
+          escapeHtml(acc.code) + '</strong> — </span>' + escapeHtml(acc.name) + '</td>';
 
         for (var c = 0; c < 12; c++) {
           out += '<td class="num">' + (monthlyPnLs[c] ? Core.formatZAR(rowVals[c]) : '<span style="color:#a0aec0;">—</span>') + '</td>';
@@ -254,7 +254,7 @@
 
         document.body.classList.add("print-mode-mom");
         document.getElementById("printTitle").textContent =
-          "Sabino Canyon Spur - Month-over-Month Income Statement (" + fyLabel + ")";
+          "SAB - True Income Statement Month-over-Month (" + fyLabel + " - Bank Figures)";
         document.getElementById("printSubline").textContent = Core ? Core.formatGeneratedDate() : "";
 
         if (window.SabinoApp && typeof window.SabinoApp.switchTab === "function") {
