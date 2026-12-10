@@ -7,11 +7,29 @@
   "use strict";
 
   var STORAGE_KEYS = {
-    STATE: "sabino_bank_pnl_state_v1",
-    SNAPSHOTS: "sabino_bank_pnl_snapshots_v1",
-    RULES: "sabino_bank_pnl_custom_rules_v1",
-    TEMPLATES: "sabino_bank_pnl_split_templates_v1"
+    STATE: "sabino_bank_pnl_v1_state",
+    SNAPSHOTS: "sabino_bank_pnl_v1_snapshots",
+    RULES: "sabino_bank_pnl_v1_rules",
+    TEMPLATES: "sabino_bank_pnl_v1_templates",
+    MOM_OVERRIDES: "sabino_bank_pnl_v1_mom_overrides"
   };
+
+  function readStorageWithFallback(primaryKey, keywordHint) {
+    try {
+      var raw = localStorage.getItem(primaryKey);
+      if (raw) return raw;
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k && k.toLowerCase().indexOf("sabino") !== -1 && k.toLowerCase().indexOf(keywordHint) !== -1) {
+          var val = localStorage.getItem(k);
+          if (val) return val;
+        }
+      }
+    } catch (e) {
+      console.warn("Storage read warning:", e);
+    }
+    return null;
+  }
 
   /* ========================================================================
      1. 2026 SPUR USAR CHART OF ACCOUNTS (APP 1 — BANK STATEMENT MAPPER)
@@ -36,7 +54,7 @@
 
     /* SEC_2: Cost of Sales */
     { code: "5010", section: "SEC_2", name: "Food Purchases (Meat, Poultry, Seafood & Perishables)", vatMode: "STD_15", keywords: "spur central kitchen, sck, bidfood, brito, meats, butchery, poultry, chicken, seafood, ocean basket, dairy, parmalat, clover, lancewood, bakery, albany, sasko, fresh produce, veg, fruit, mccain, robertons, spice" },
-    { code: "5020", section: "SEC_2", name: "Beverage Purchases (Soft Drinks, Juices & Coffee)", vatMode: "STD_15", keywords: "coca cola, coke, abinbev, sab, south african breweries, distell, heineken, red bull, bos, liqui fruit, monin, coffee, Ciro, tribeca" },
+    { code: "5020", section: "SEC_2", name: "Beverage Purchases (Soft Drinks, Juices & Coffee)", vatMode: "STD_15", keywords: "coca cola, coke, abinbev, sab, south african breweries, distell, heineken, red bull, bos, liqui fruit, monin, coffee, ciro, tribeca" },
     { code: "5030", section: "SEC_2", name: "Liquor & Bar Purchases (Wine, Beer & Spirits)", vatMode: "STD_15", keywords: "liquor, wine, cellar, vineyard, spirits, kwv, dover, tops, norman goodfellows" },
     { code: "5040", section: "SEC_2", name: "Takeaway Packaging, Consumables & Serviettes", vatMode: "STD_15", keywords: "packaging, pack, foil, cling wrap, takeaway box, serviette, paper cup, polyprop, west pack, plastics" },
     { code: "5090", section: "SEC_2", name: "Wholesale Cash & Carry Mixed Stock (Makro / Checkers / PNP)", vatMode: "STD_15", keywords: "makro, trade centre, cash and carry, checkers, shoprite, pick n pay, pnp, spar, woolworths food" },
@@ -159,7 +177,6 @@
     var s = String(raw || "").trim();
     if (!s) return "";
 
-    /* Excel serial date number */
     if (/^\d{5}(\.\d+)?$/.test(s)) {
       var serial = Math.floor(parseFloat(s));
       var utcDays = serial - 25569;
@@ -171,13 +188,11 @@
       }
     }
 
-    /* YYYY-MM-DD or YYYY/MM/DD */
     var mIso = s.match(/^(\d{4})[\-\/](\d{1,2})[\-\/](\d{1,2})/);
     if (mIso) {
       return mIso[1] + "-" + mIso[2].padStart(2, "0") + "-" + mIso[3].padStart(2, "0");
     }
 
-    /* DD/MM/YYYY or DD-MM-YYYY */
     var mDmy = s.match(/^(\d{1,2})[\-\/](\d{1,2})[\-\/](\d{4})/);
     if (mDmy) {
       return mDmy[3] + "-" + mDmy[2].padStart(2, "0") + "-" + mDmy[1].padStart(2, "0");
@@ -194,7 +209,6 @@
     s = s.replace(/[R$\s\(\)]/gi, "");
     if (!s) return NaN;
 
-    /* Handle comma as decimal separator when no dot exists (e.g. -1250,50) */
     if (s.indexOf(",") !== -1 && s.indexOf(".") === -1) {
       var commaParts = s.split(",");
       if (commaParts.length === 2 && commaParts[1].length <= 2) {
@@ -240,7 +254,6 @@
       .trim();
     var fp = normalizeFingerprint(description, originalDescription);
 
-    /* 1. User-saved custom rules take highest priority */
     var rules = Array.isArray(customRules) ? customRules : [];
     for (var i = 0; i < rules.length; i++) {
       var r = rules[i];
@@ -255,7 +268,6 @@
       }
     }
 
-    /* 2. Built-in Chart of Accounts keyword matching */
     for (var j = 0; j < CHART_OF_ACCOUNTS.length; j++) {
       var acc = CHART_OF_ACCOUNTS[j];
       if (!acc.keywords) continue;
@@ -263,7 +275,6 @@
       for (var k = 0; k < kwList.length; k++) {
         var kw = kwList[k].trim().toLowerCase();
         if (kw.length >= 3 && matchesVendorPattern(combined, fp, kw)) {
-          /* Guard: Only map positive inflows to 4010/4040/4090 unless explicit fee/refund */
           if (acc.section === "SEC_1" && amount < 0) continue;
           if (acc.section === "SEC_2" && amount > 0) continue;
           return {
@@ -275,7 +286,6 @@
       }
     }
 
-    /* 3. Fallback defaults flagged as NEEDS_REVIEW */
     if (amount > 0) {
       return {
         glCode: "4010",
@@ -292,7 +302,7 @@
   }
 
   /* ========================================================================
-     4. CSV & XLSX BANK STATEMENT PARSER (CAPITEC BUSINESS & GENERIC SA BANKS)
+     4. CSV & XLSX BANK STATEMENT PARSER
      ======================================================================== */
   function parseCsvTextToGrid(text) {
     var lines = String(text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
@@ -358,7 +368,6 @@
       balance: -1
     };
 
-    /* Locate header row within first 25 rows */
     for (var r = 0; r < Math.min(rows.length, 25); r++) {
       var row = rows[r] || [];
       var lowerCells = row.map(function (c) { return String(c || "").toLowerCase().trim(); });
@@ -414,7 +423,6 @@
 
       if (!desc && origDesc) desc = origDesc;
 
-      /* Skip Opening / Closing Balance summary rows */
       if (/^(opening balance|closing balance|balance brought forward|balance carried forward|total)$/i.test(desc)) {
         skippedSummaryCount++;
         continue;
@@ -465,7 +473,6 @@
       });
     }
 
-    /* Infer dominant reporting month (YYYY-MM) */
     var inferredMonth = "";
     var maxHits = 0;
     Object.keys(monthCounts).forEach(function (ymKey) {
@@ -521,9 +528,6 @@
       var netSigned = signedBankAmt - vatPart;
       vatExtractedNet += vatPart;
 
-      /* Positive display convention:
-         SEC_1 (Revenue) & SEC_8 (Non-P&L) keep signed cash flow (+ inflow / - outflow).
-         SEC_2..SEC_7 (Expenses/Owner/TDK) flip sign so outflows show as positive expense totals. */
       var pnlContribution = (acc.section === "SEC_1" || acc.section === "SEC_8")
         ? netSigned
         : -netSigned;
@@ -645,7 +649,7 @@
   var Store = {
     loadState: function () {
       try {
-        var raw = localStorage.getItem(STORAGE_KEYS.STATE);
+        var raw = readStorageWithFallback(STORAGE_KEYS.STATE, "state");
         if (!raw) return defaultState();
         var parsed = JSON.parse(raw);
         return Object.assign(defaultState(), parsed);
@@ -662,7 +666,8 @@
     },
     loadSnapshots: function () {
       try {
-        return JSON.parse(localStorage.getItem(STORAGE_KEYS.SNAPSHOTS) || "{}") || {};
+        var raw = readStorageWithFallback(STORAGE_KEYS.SNAPSHOTS, "snapshot");
+        return JSON.parse(raw || "{}") || {};
       } catch (e) {
         return {};
       }
@@ -686,7 +691,8 @@
     },
     loadCustomRules: function () {
       try {
-        return JSON.parse(localStorage.getItem(STORAGE_KEYS.RULES) || "[]") || [];
+        var raw = readStorageWithFallback(STORAGE_KEYS.RULES, "rule");
+        return JSON.parse(raw || "[]") || [];
       } catch (e) {
         return [];
       }
@@ -703,7 +709,8 @@
     },
     loadTemplates: function () {
       try {
-        return JSON.parse(localStorage.getItem(STORAGE_KEYS.TEMPLATES) || "[]") || [];
+        var raw = readStorageWithFallback(STORAGE_KEYS.TEMPLATES, "template");
+        return JSON.parse(raw || "[]") || [];
       } catch (e) {
         return [];
       }
@@ -743,6 +750,7 @@
       localStorage.removeItem(STORAGE_KEYS.SNAPSHOTS);
       localStorage.removeItem(STORAGE_KEYS.RULES);
       localStorage.removeItem(STORAGE_KEYS.TEMPLATES);
+      localStorage.removeItem(STORAGE_KEYS.MOM_OVERRIDES);
     }
   };
 
